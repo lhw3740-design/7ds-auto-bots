@@ -1,0 +1,10 @@
+*.exe
+**/frames/
+log.txt
+out.txt
+status.txt
+build_log.txt
+serve_console.txt
+cmd.txt
+stop_dev.txt
+.DS_Store
