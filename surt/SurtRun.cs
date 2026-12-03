@@ -13,6 +13,7 @@ namespace RatBot
         int floor = 1, cleared, losses;
         bool won, potionUsed;
         Screen lastTap = Screen.Unknown;
+        public string StageName { get { return stage.ToString(); } }
         public string Finished { get; private set; }
 
         // resume: 봇을 전투 도중에 다시 켰을 때 바로 Fight 단계(1층)부터 이어서 싸운다
@@ -32,6 +33,9 @@ namespace RatBot
         {
             Screen screen = scene.Screen;
             if (Finished != null || screen == Screen.Unknown) return null;
+            if ((screen == Screen.ResetConfirmation || screen == Screen.OwnedFreePotion ||
+                screen == Screen.FloorEntryNeedsPotion || screen == Screen.StaminaFull) && !scene.PanelButton.HasValue)
+                return null;
             if (screen == lastTap) return null; // wait for navigation to take effect
             lastTap = Screen.Unknown;
             Point target;
@@ -44,8 +48,9 @@ namespace RatBot
                 stage = Stage.Enter;
                 target = Layout.Floors[floor - 1];
             }
-            else if (stage == Stage.Enter && screen == Screen.FloorEntryNeedsPotion && scene.Floor == floor && !potionUsed)
-                target = Layout.OpenPotion;
+            else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.FloorEntryNeedsPotion &&
+                     (scene.Floor == 0 || scene.Floor == floor) && !potionUsed)
+                target = scene.PanelButton.Value;
             else if (stage == Stage.Enter && screen == Screen.FloorEntry && scene.Floor == floor)
             {
                 stage = Stage.Fight;
@@ -54,10 +59,10 @@ namespace RatBot
             else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.OwnedFreePotion && !potionUsed)
             {
                 potionUsed = true;
-                target = Layout.Potion;
+                target = scene.PanelButton.Value;
             }
             else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.StaminaFull && potionUsed)
-                target = Layout.FullOk;
+                target = scene.PanelButton.Value;
             else if (stage == Stage.Fight && screen == Screen.FloorEntry && potionUsed && scene.Floor == floor)
                 target = Layout.Enter;
             else if (stage == Stage.Fight && (screen == Screen.Victory || screen == Screen.Defeat))
@@ -69,15 +74,15 @@ namespace RatBot
                 stage = Stage.Return;
                 target = Layout.Result;
             }
-            else if (stage == Stage.Return && screen == Screen.Reward) target = Layout.Reward;
             else if (stage == Stage.Return && (screen == Screen.FloorList || screen == Screen.AllFloorsCleared))
             {
                 if (won && floor == maxFloor)
                 {
                     // A list already offering floor 1 positively confirms automatic reset.
-                    if (screen == Screen.FloorList && scene.Floor == 1) return ResetDone(scene);
+                    if (screen == Screen.FloorList && scene.Floor == 1 && !scene.ResetAvailable) return ResetDone(scene);
                     if (screen == Screen.AllFloorsCleared ? floor != 3 : scene.Floor != floor + 1)
                         return null;
+                    if (!scene.ResetAvailable) return null;
                     stage = Stage.ConfirmReset;
                     target = Layout.Reset;
                 }
@@ -91,7 +96,7 @@ namespace RatBot
             else if (stage == Stage.ConfirmReset && screen == Screen.ResetConfirmation)
             {
                 stage = Stage.AfterReset;
-                target = Layout.ConfirmReset;
+                target = scene.PanelButton.Value;
             }
             else if ((stage == Stage.AfterReset || stage == Stage.ConfirmReset || stage == Stage.Return && won && floor == maxFloor)
                      && screen == Screen.PartyRegistration)
@@ -99,7 +104,8 @@ namespace RatBot
                 stage = Stage.AfterReset;
                 target = Layout.Register;
             }
-            else if (stage == Stage.AfterReset && screen == Screen.FloorList && scene.Floor == 1)
+            else if ((stage == Stage.AfterReset || stage == Stage.ConfirmReset) &&
+                     screen == Screen.FloorList && scene.Floor == 1 && !scene.ResetAvailable)
                 return ResetDone(scene);
             else return null;
             lastTap = screen;

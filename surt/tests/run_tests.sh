@@ -7,6 +7,7 @@ if [[ -f /opt/homebrew/lib/libgdiplus.dylib ]]; then
     export DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/lib:${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}"
 fi
 options=(-langversion:5 -optimize+ -r:System.Drawing)
+cp loop_panels.txt "$build_dir/"
 sources=(../common/*.cs *.cs)
 mcs "${options[@]}" -out:"$build_dir/SurtBot.exe" "${sources[@]}"
 echo "SurtBot build passed"

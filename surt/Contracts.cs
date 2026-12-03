@@ -7,13 +7,15 @@ namespace RatBot
     public enum Screen
     {
         Unknown, FloorList, AllFloorsCleared, FloorEntry, FloorEntryNeedsPotion, OwnedFreePotion, StaminaFull, Battle,
-        Info, Victory, Defeat, Reward, ResetConfirmation, PartyRegistration
+        Info, Victory, Defeat, Reward, ArInstall, ResetConfirmation, PartyRegistration
     }
 
     public partial class Scene
     {
         public Screen Screen;
         public int Floor;
+        public bool ResetAvailable;
+        public Point? PanelButton;
     }
 
     public interface ISurtStrategy
@@ -32,11 +34,8 @@ namespace RatBot
         public static readonly Point[] Floors = { new Point(540, 1355), Missing, Missing };
         public static readonly Point
             Enter = new Point(540, 1830),        // 입장 화면 청록 "시작합니다!"(행동력 30) — 실전 전 미사용
-            OpenPotion = Missing, Potion = Missing, FullOk = Missing,   // 행동력 부족·물약 창 프레임 없음
             Result = new Point(540, 1800),       // 승리(frames/w_0225)·패배(frames/stuck_2102) 화면 초록 "확인" — 같은 자리
-            Reward = Missing,                    // 보상 화면 프레임 없음(승리 확인 뒤 로딩 → 층 목록으로 바로 감, w_0226~0228)
             Reset = new Point(540, 1836),        // 클리어 뒤 층 목록 하단 "초기화"(frames/w_0228, 위치 추정)
-            ConfirmReset = Missing,              // 초기화 확인창 프레임 없음 → 여기서 정지
             CloseInfo = new Point(1000, 170),    // 케나즈 설명창 X(frames/w_0203)
             Register = new Point(540, 1615);     // 파티 화면 "등록하기"(frames/party_registration)
         static Point Missing { get { return new Point(-1, -1); } }

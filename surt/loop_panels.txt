@@ -1,0 +1,3 @@
+# kind x y width height tapX tapY sha256-of-RGB-crop
+# w_0228_164451: bottom 초기화 button (the same location is 파티 편성 in w_0229).
+ResetButton 437 1794 209 90 540 1836 d8a7d44bed38d8828d8ff3115a580ce03231b710e86bd9b0127bc194c5a527c1

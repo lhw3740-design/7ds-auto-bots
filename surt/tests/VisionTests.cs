@@ -37,7 +37,7 @@ namespace RatBot
 
         static string[] Read(string path)
         {
-            Scene scene = new SurtVision().Read(Img.Load(path));
+            Scene scene = new LoopVision().Read(Img.Load(path));
             var strategy = new SurtStrategy { TestMode = true };
             string slots = string.Join(",", Enumerable.Range(0, scene.Slot.Length).Select(i => Slot(scene, i)));
             string hand = string.Join(",", scene.Hand.Select(Card));

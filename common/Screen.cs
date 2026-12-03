@@ -65,6 +65,21 @@ namespace RatBot
             return s / (3.0 * Math.Max(1, n));
         }
 
+        // w_0035 / w_0840: Android's white square, teal spinner and grey install text.
+        // This is a wait signal only. The resumed activity check authorises Back.
+        internal static bool IsArInstallPanel(Img im)
+        {
+            if (im.W != 1080 || im.H != 1920) return false;
+            if (MeanBright(im, 305, 735, 355, 785) < 248 ||
+                MeanBright(im, 715, 1130, 760, 1180) < 248 ||
+                MeanBright(im, 260, 740, 280, 785) > 130) return false;
+            int teal = CountPix(im, 490, 905, 590, 1010,
+                (r, g, b) => r < 70 && g > 95 && b > 90 && g > r + 70);
+            int text = CountPix(im, 335, 1105, 745, 1150,
+                (r, g, b) => r > 90 && r < 200 && System.Math.Abs(r - b) < 10 && System.Math.Abs(r - g) < 10);
+            return teal > 10 && text > 150;
+        }
+
         // hero/boss info popup (opened by a stray tap on a unit): dark stat bar with white numbers
         // at y680-790 plus red/blue buff rows below. Closed by tapping the sky at the top.
         internal static bool IsInfoPopup(Img im)

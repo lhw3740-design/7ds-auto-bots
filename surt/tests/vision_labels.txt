@@ -13,7 +13,7 @@ w_0001_162838.png | PartyRegistration | * | * | * | * | *
 w_0003_163002.png | Unknown | * | * | * | * | *
 w_0025_163351.png | FloorList | 1 | * | * | * | *
 w_0229_164519.png | FloorList | 1 | * | * | * | *
-w_0224_164331.png | Unknown | * | * | * | * | *
+w_0224_164331.png | Reward | * | * | * | * | *
 w_0225_164409.png | Victory | * | * | * | * | *
 w_0197_164213.png | Info | * | * | * | * | *
 w_0203_164228.png | Info | * | * | * | * | *
@@ -47,3 +47,8 @@ stuck_2053.png | Battle | * | 2 | X,X,_,_ | * | *
 w_0651_205443.png | Unknown | * | * | * | * | *
 w_0653_205447.png | Battle | * | 2 | * | * | -
 stuck_2102.png | Defeat | * | * | * | * | *
+w_0035_163638.png | ArInstall | * | * | * | * | -
+w_0840_210402.png | ArInstall | * | * | * | * | -
+w_0831_210058.png | Unknown | * | * | * | * | -
+w_0832_210100.png | Unknown | * | * | * | * | -
+w_0834_210349.png | Defeat | * | * | * | * | -
