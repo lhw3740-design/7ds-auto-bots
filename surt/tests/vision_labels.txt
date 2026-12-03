@@ -53,3 +53,4 @@ w_0831_210058.png | Unknown | * | * | * | * | -
 w_0832_210100.png | Unknown | * | * | * | * | -
 w_0834_210349.png | Defeat | * | * | * | * | -
 slot_closed_x.png | Battle | * | 1 | _,_,M:Attack,x | * | *
+phase3_red_skull.png | Battle | * | 3 | _,_,L,L | * | *

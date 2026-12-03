@@ -199,6 +199,10 @@ namespace RatBot
                     delegate (int r, int g, int b) { return r > 215 && g > 175 && b < 140; });
                 int d = Count(im, SkullX[i] - 22, SkullY - 22, SkullX[i] + 22, SkullY + 22, 1,
                     delegate (int r, int g, int b) { return r > 60 && r < 170 && g > 45 && g < 140 && b < 70 && r > b + 30; });
+                // 실전 2026-12-03: 3페이즈 후반 남은 해골이 금색 대신 붉게 빛남(frames/phase3_red_skull.png, 빨강 224 / 금색 해골 0)
+                int rd = Count(im, SkullX[i] - 22, SkullY - 22, SkullX[i] + 22, SkullY + 22, 1,
+                    delegate (int r, int g, int b) { return r > 150 && g < 90 && b < 70 && r > g + 70; });
+                if (rd > 150) n = 999;
                 if (n > 120) lit++;
                 if (n > 120 || d > 250) any++;
             }
