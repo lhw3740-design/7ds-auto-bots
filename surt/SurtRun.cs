@@ -18,6 +18,7 @@ namespace RatBot
         int entryAttempts;
         const int EntrySettleMs = 2000, EntryRetryMs = 5000, MaxEntryAttempts = 3;
         Screen lastTap = Screen.Unknown;
+        long lastNavTap; int navRetries;
         public string StageName { get { return stage.ToString(); } }
         public string Finished { get; private set; }
 
@@ -65,6 +66,16 @@ namespace RatBot
                 return Layout.Enter;
             }
             if (Finished != null || screen == Screen.Unknown) return null;
+            // claude 2026-12-04 실전: 초기화 버튼·확인 탭을 게임이 가끔 무시해 같은 화면에서 영원히 대기 →
+            // 같은 화면이 5초 넘게 그대로면 최대 3번까지 다시 누른다(재화가 드는 버튼이 아님).
+            if (lastTap == screen && now - lastNavTap > 5000 && navRetries < 3 &&
+                ((stage == Stage.ConfirmReset && screen == Screen.FloorList && scene.ResetAvailable) ||
+                 (stage == Stage.AfterReset && screen == Screen.ResetConfirmation && scene.PanelButton.HasValue)))
+            {
+                navRetries++; lastNavTap = now;
+                Log.W("retap " + screen + " (" + navRetries + "/3)");
+                return screen == Screen.FloorList ? Layout.Reset : scene.PanelButton.Value;
+            }
             if ((screen == Screen.ResetConfirmation || screen == Screen.OwnedFreePotion ||
                 screen == Screen.FloorEntryNeedsPotion || screen == Screen.StaminaFull) && !scene.PanelButton.HasValue)
                 return null;
@@ -135,7 +146,8 @@ namespace RatBot
                      screen == Screen.FloorList && scene.Floor == 1 && !scene.ResetAvailable)
                 return ResetDone(scene);
             else return null;
-            lastTap = screen;
+            if (lastTap != screen) navRetries = 0;
+            lastTap = screen; lastNavTap = now;
             return target;
         }
 
