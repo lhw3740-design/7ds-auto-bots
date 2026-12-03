@@ -1,0 +1,113 @@
+using System.Drawing;
+
+namespace RatBot
+{
+    // One observation at a time so entry, free recovery and reset confirmations
+    // cannot be accidentally reused on a different dialog.
+    class SurtRun
+    {
+        enum Stage { Select, Enter, Fight, Return, ConfirmReset, AfterReset }
+        Stage stage = Stage.Select;
+        readonly int loops, maxFloor;
+        readonly ISurtStrategy strategy;
+        int floor = 1, cleared, losses;
+        bool won, potionUsed;
+        Screen lastTap = Screen.Unknown;
+        public string Finished { get; private set; }
+
+        public SurtRun(int loops, int maxFloor, ISurtStrategy strategy)
+        {
+            this.loops = loops;
+            this.maxFloor = maxFloor;
+            this.strategy = strategy;
+        }
+
+        public Point? Step(Scene scene)
+        {
+            Screen screen = scene.Screen;
+            if (Finished != null || screen == Screen.Unknown) return null;
+            if (screen == lastTap) return null; // wait for navigation to take effect
+            lastTap = Screen.Unknown;
+            Point target;
+            if (stage == Stage.Fight && screen == Screen.Battle && scene.Floor == floor)
+                return strategy.Decide(scene);
+            if (stage == Stage.Fight && screen == Screen.Info) target = Layout.CloseInfo;
+            else if (stage == Stage.Select && screen == Screen.FloorList && scene.Floor == floor)
+            {
+                potionUsed = false;
+                stage = Stage.Enter;
+                target = Layout.Floors[floor - 1];
+            }
+            else if (stage == Stage.Enter && screen == Screen.FloorEntryNeedsPotion && scene.Floor == floor && !potionUsed)
+                target = Layout.OpenPotion;
+            else if (stage == Stage.Enter && screen == Screen.FloorEntry && scene.Floor == floor)
+            {
+                stage = Stage.Fight;
+                target = Layout.Enter;
+            }
+            else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.OwnedFreePotion && !potionUsed)
+            {
+                potionUsed = true;
+                target = Layout.Potion;
+            }
+            else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.StaminaFull && potionUsed)
+                target = Layout.FullOk;
+            else if (stage == Stage.Fight && screen == Screen.FloorEntry && potionUsed && scene.Floor == floor)
+                target = Layout.Enter;
+            else if (stage == Stage.Fight && (screen == Screen.Victory || screen == Screen.Defeat))
+            {
+                won = screen == Screen.Victory;
+                losses = won ? 0 : losses + 1;
+                Log.W("floor " + floor + " " + screen + ", consecutive losses=" + losses);
+                if (losses == 3) { Finished = "same floor lost three times"; return null; }
+                stage = Stage.Return;
+                target = Layout.Result;
+            }
+            else if (stage == Stage.Return && screen == Screen.Reward) target = Layout.Reward;
+            else if (stage == Stage.Return && (screen == Screen.FloorList || screen == Screen.AllFloorsCleared))
+            {
+                if (won && floor == maxFloor)
+                {
+                    // A list already offering floor 1 positively confirms automatic reset.
+                    if (screen == Screen.FloorList && scene.Floor == 1) return ResetDone(scene);
+                    if (screen == Screen.AllFloorsCleared ? floor != 3 : scene.Floor != floor + 1)
+                        return null;
+                    stage = Stage.ConfirmReset;
+                    target = Layout.Reset;
+                }
+                else
+                {
+                    if (won) floor++;
+                    stage = Stage.Select;
+                    return Step(scene);
+                }
+            }
+            else if (stage == Stage.ConfirmReset && screen == Screen.ResetConfirmation)
+            {
+                stage = Stage.AfterReset;
+                target = Layout.ConfirmReset;
+            }
+            else if ((stage == Stage.AfterReset || stage == Stage.ConfirmReset || stage == Stage.Return && won && floor == maxFloor)
+                     && screen == Screen.PartyRegistration)
+            {
+                stage = Stage.AfterReset;
+                target = Layout.Register;
+            }
+            else if (stage == Stage.AfterReset && screen == Screen.FloorList && scene.Floor == 1)
+                return ResetDone(scene);
+            else return null;
+            lastTap = screen;
+            return target;
+        }
+
+        Point? ResetDone(Scene scene)
+        {
+            cleared++;
+            Log.W("reset complete, runs " + cleared + "/" + loops);
+            if (cleared == loops) { Finished = "complete"; return null; }
+            floor = 1;
+            stage = Stage.Select;
+            return Step(scene);
+        }
+    }
+}
