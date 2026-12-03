@@ -49,6 +49,7 @@ namespace RatBot
         public bool TryRune = false;
         public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
         bool healedThisTurn, nasCombo;
+        static bool SaveNasUlt;
 
         // s 다음으로 열린(자물쇠·잠금 아닌) 칸. 콤보 2단계를 낼 칸이 남아 있는지 확인용
         int NextOpenAfter(Scene sc, int s)
@@ -237,6 +238,8 @@ namespace RatBot
             }
 
             curSig = Sig(sc); curHand = HandCount(sc);
+            // 나시엔스 필살기는 디버프가 쌓였을 때 쓰려고 아낀다(가정: QUESTIONS Q17). 빨간 디버프가 많으면 위 블록에서 바로 씀.
+            SaveNasUlt = sc.RedDebuff <= RedDanger;
             lastWasBreak = false;
             List<SurtCard> hand = new List<SurtCard>();
             foreach (SurtCard c in sc.Hand) if (c != null && c.Real) hand.Add(c);
@@ -307,6 +310,15 @@ namespace RatBot
             // 폭발(케나즈 벌칙)이 이 회복으로 지워지는지는 미확인(QUESTIONS Q14) — 회복 자체만으로도 버티는 데 도움이 된다고 보고 넣음.
             if (sc.RedDebuff > RedDanger && !healedThisTurn && kind != SlotKind.Marker)
             {
+                // [사용자 플레이 2026-12-04 00:40] 3페이즈 빨간 디버프 1429에서 나시엔스 필살기 "파워드 도핑"
+                // (전원 디버프 해제 + 4턴 디버프 면역 + 공격 45%·방어 70% 증가)을 써서 버티고 승리 → 회복보다 먼저
+                SurtCard nu = null;
+                foreach (SurtCard c in hand) if (c.Art == "NAS_ULT") nu = c;
+                if (nu != null)
+                {
+                    healedThisTurn = true;
+                    return CardTap(nu, "slot" + (s + 1) + " PARTY DEBUFFED (red=" + sc.RedDebuff + ") <- NASIENS ULT (cleanse+immunity)");
+                }
                 SurtCard heal = Best(hand, SkillType.Heal, null);
                 if (heal != null)
                 {
@@ -425,6 +437,7 @@ namespace RatBot
             foreach (SurtCard c in hand)
             {
                 if (c.Type != t || c.Dim || (skip != null && skip.Contains(c))) continue;
+                if (SaveNasUlt && c.Art == "NAS_ULT") continue;
                 if (best == null || c.Stars > best.Stars) best = c;
             }
             return best;
@@ -438,6 +451,7 @@ namespace RatBot
             {
                 if (skip != null && skip.Contains(c)) continue;
                 if (c.Type == SkillType.Ult && !allowUlt) continue;
+                if (SaveNasUlt && c.Art == "NAS_ULT") continue;
                 if (c.Dim) continue;   // 리뷰 반영: 사용 불가로 보이는 카드는 아예 후보에서 뺀다
                 int sco = c.Type == SkillType.Ult ? 100 : c.Type == SkillType.Debuff ? 60 + 10 * c.Stars
                     : c.Type == SkillType.Attack ? 50 + 10 * c.Stars : c.Type == SkillType.Heal ? 10 : 0;

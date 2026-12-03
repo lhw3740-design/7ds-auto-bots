@@ -264,6 +264,8 @@ namespace RatBot
             double mv = 1; foreach (double d in v) mv += d / v.Length;
             for (int i = 0; i < artVec.Count; i++)
             {
+                // 필살기는 *_ULT 템플릿끼리만, 일반 카드는 일반 템플릿끼리만 비교
+                if (artLab[i].EndsWith("_ULT") != (c.Type == SkillType.Ult)) continue;
                 double[] r = artVec[i]; double mr = 1; foreach (double d in r) mr += d / r.Length;
                 double s = 0; for (int j = 0; j < v.Length; j++) s += Math.Abs(v[j] / mv - r[j] / mr);
                 s /= v.Length;
@@ -307,7 +309,7 @@ namespace RatBot
             else if (blue > 40) c.Type = SkillType.Buff;      // 이 덱엔 없음(색 추정)
             else if (gold > 60 && ring > 20) c.Type = SkillType.Stance;  // 이 덱엔 없음(색 추정)
             else c.Type = SkillType.Unknown;
-            if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; return c; }
+            if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; MatchArt(im, c); return c; }
             int st = Count(im, x - 60, 1845, x + 40, 1885, 1, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 100; });
             c.Stars = st < 170 ? 1 : st < 280 ? 2 : 3;
             MatchArt(im, c);
