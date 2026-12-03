@@ -63,3 +63,7 @@ ANALYSIS.md 개선안은 claude가 검토해서 SurtStrategy에 반영한다.
 (`timeout waiting in Return, last screen FloorList`). `loop_panels.txt`의 ResetButton SHA-256 정확 일치가 실기 화면과 안 맞음
 (w_0228 기준 해시). 버튼 글자·아이콘 위주 허용 오차 비교나 이 프레임 해시 추가가 필요. ResetConfirmation도 `reset_confirm.png`로 등록 부탁.
 초기화 확인창의 확인은 claude가 수동으로 눌렀다(사용자 승인된 실전 진행 중).
+
+**버그 2(codex 담당, 2026-12-04 00:51):** 층 목록 → 1층 패널 탭 → 입장 화면(w_2881)에서 봇이 "시작합니다!"를 눌렀지만 게임이 받지 않아 입장 화면 그대로 90초 대기 후 정지
+(`timeout waiting in Fight, last screen FloorEntry`). 입장 화면이 미끄러져 들어오는 중에 눌렀을 가능성. SurtRun은 Fight 단계에서 FloorEntry를 다시 보면 `potionUsed`일 때만 재탭함 →
+입장 화면이 1~2초 안정된 뒤 누르고, 계속 보이면 한두 번 재탭하도록 부탁(행동력 30 이중 차감은 게임이 전투 시작 시점에만 하므로 재탭 위험 낮음 — 그래도 횟수 제한).
