@@ -15,13 +15,13 @@ namespace RatBot
             Log.PathLog = Path.Combine(Dir, "log.txt");
             if (args.Length > 0 && args[0] == "test")
             {
-                ISurtStrategy strategy = new SurtStrategy();
+                SurtStrategy strategy = new SurtStrategy { TestMode = true, AllowSwipe = true };
                 for (int i = 1; i < args.Length; i++)
                 {
                     string path = args[i];
                     Scene scene = vision.Read(Img.Load(path));
                     Console.WriteLine("{0}: {1} floor={2} decision={3}", path, scene.Screen,
-                        scene.Floor, scene.Screen == Screen.Battle ? strategy.Decide(scene) : null);
+                        scene.Floor, scene.Screen == Screen.Battle ? strategy.DecideAct(scene) : null);
                 }
                 return 0;
             }
@@ -58,9 +58,26 @@ namespace RatBot
             }
         }
 
+        // SurtRun alone gates battle decisions by stage and floor. The adapter
+        // keeps the gesture from that single decision for this frame.
+        sealed class BattleInput : ISurtStrategy
+        {
+            readonly SurtStrategy strategy = new SurtStrategy { AllowSwipe = true };
+            public SurtAct Gesture;
+
+            public Point? Decide(Scene scene)
+            {
+                Gesture = strategy.DecideAct(scene);
+                if (Gesture == null) return null;
+                return new Point(Gesture.X, Gesture.Y);
+            }
+        }
+
         static void Run(int loops, int maxFloor)
         {
-            SurtRun run = new SurtRun(loops, maxFloor, new SurtStrategy());
+            BattleInput battle = new BattleInput();
+            SurtRun run = new SurtRun(loops, maxFloor, battle);
+            DateTime nextWake = DateTime.MinValue;
             DateTime deadline = DateTime.UtcNow.AddSeconds(60);
             DateTime checkArUntil = DateTime.MinValue;
             while (!stopAuto && run.Finished == null && DateTime.UtcNow < deadline)
@@ -70,17 +87,28 @@ namespace RatBot
                 if (frame != null && frame.W == Layout.Width && frame.H == Layout.Height)
                 {
                     Scene scene = vision.Read(frame);
-                    Point? action = run.Step(scene);
+                    battle.Gesture = null;
+                    Point? action = null;
+                    if (scene.PowerSave)
+                    {
+                        if (DateTime.UtcNow >= nextWake) action = new Point(540, 960);
+                    }
+                    else action = run.Step(scene);
                     if (scene.Screen == Screen.Battle) checkArUntil = DateTime.MinValue;
                     if (action.HasValue && !stopAuto)
                     {
                         Point p = action.Value;
-                        if (p.X < 0 || p.Y < 0 || p.X >= frame.W || p.Y >= frame.H)
+                        SurtAct gesture = battle.Gesture;
+                        bool swipe = gesture != null && gesture.Swipe;
+                        Rectangle bounds = new Rectangle(0, 0, frame.W, frame.H);
+                        if (!bounds.Contains(p) || (swipe && !bounds.Contains(gesture.X2, gesture.Y2)))
                         {
                             Log.W("stop: uncalibrated action for " + scene.Screen);
                             return;
                         }
-                        A.Tap(p.X, p.Y);
+                        if (swipe) A.Swipe(p.X, p.Y, gesture.X2, gesture.Y2, 400);
+                        else A.Tap(p.X, p.Y);
+                        if (scene.PowerSave) nextWake = DateTime.UtcNow.AddSeconds(5);
                         if (scene.Screen == Screen.FloorEntry) checkArUntil = DateTime.UtcNow.AddSeconds(45);
                         deadline = DateTime.UtcNow.AddSeconds(90);
                     }

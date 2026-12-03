@@ -46,7 +46,22 @@ namespace RatBot
         int actions, tapFails;
         DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
-        bool cardPending, otherPending;
+        bool cardPending, otherPending, turnDone;
+        string blockedSig;
+
+        // 앞에서 n칸(잠긴 칸 제외)이 모두 "빈 칸"으로 보이면 true = 이번 턴에 아무것도 안 낸 모양.
+        // 지정 칸(Marker)은 세지 않는다: 카드 이동의 파란 화살표·아이콘 없는 카드도 Marker로 읽혀서
+        // 턴 실행 중에 새 턴으로 오판하면 안 되기 때문. 지정 칸이 앞쪽에 있는 턴은 10초 규칙으로 넘어간다.
+        static bool SlotsLookFresh(Scene sc, int n)
+        {
+            for (int i = 0; i < 4 && n > 0; i++)
+            {
+                if (sc.Slot[i] == SlotKind.Lock) continue;
+                if (sc.Slot[i] != SlotKind.Empty) return false;
+                n--;
+            }
+            return true;
+        }
 
         public Point? Decide(Scene sc)
         {
@@ -90,12 +105,29 @@ namespace RatBot
         public SurtAct DecideAct(Scene sc)
         {
             DateTime now = DateTime.UtcNow;
-            // 새 턴: 우리 턴 화면 사이에 적 턴·연출(측정상 15~20초)이 끼면 10초 이상 Decide가 안 불린다. 오프라인 test는 프레임마다 새로 본다.
-            if (TestMode || (now - lastCall).TotalSeconds > 10)
+            // 턴 경계 (리뷰 반영):
+            //  - 10초 넘게 Decide가 안 불림(적 턴·연출이 끼면 15~20초) / 오프라인 test는 프레임마다
+            //  - 이번 턴에 칸을 다 채웠고(turnDone) 이제 칸이 비어 보임
+            //  - 이미 낸 칸이 전부 빈 칸으로 보이고 마지막 탭 뒤 4초 이상(짧은 적 턴)
+            bool newTurn = TestMode || (now - lastCall).TotalSeconds > 10
+                || (turnDone && FilledPrefix(sc) == 0 && SlotsLookFresh(sc, 4))
+                || (actions > 0 && !cardPending && SlotsLookFresh(sc, actions) && (now - lastTap).TotalSeconds > 4)
+                // 마지막 카드 탭이 확인되기 전에 턴이 끝나고 10초 안에 다음 턴이 열린 경우(리뷰 반영):
+                // 4초 넘게 지났는데 칸이 전부 비어 있으면 새 턴. 카드가 날아가는 중(4초 이내)엔 적용 안 함 → 중복 탭 없음.
+                || (cardPending && SlotsLookFresh(sc, 4) && (now - lastTap).TotalSeconds > 4);
+            if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
+                turnDone = false; blockedSig = null;
             }
             lastCall = now;
+
+            // 3번 연속 탭이 안 먹혔으면 손패가 바뀌거나 새 턴이 될 때까지 아무것도 안 누른다(같은 탭 무한 반복 방지)
+            if (blockedSig != null)
+            {
+                if (Sig(sc) == blockedSig) { LastReason = "blocked after 3 failed taps"; return null; }
+                blockedSig = null; tapFails = 0;
+            }
 
             if (cardPending)
             {
@@ -106,7 +138,7 @@ namespace RatBot
                 {
                     cardPending = false; tapFails++;
                     Log.W("surt: card tap not registered (" + tapFails + ")");
-                    if (tapFails >= 3) { LastReason = "card taps keep failing - waiting"; return null; }
+                    if (tapFails >= 3) { blockedSig = Sig(sc); LastReason = "card taps keep failing - blocked"; return null; }
                 }
             }
             if (otherPending)
@@ -129,7 +161,7 @@ namespace RatBot
         SurtAct Choose(Scene sc)
         {
             int s = SlotForAction(sc, actions);
-            if (s < 0 || sc.Phase == 0) { LastReason = "turn full (" + actions + " actions)"; return null; }
+            if (s < 0 || sc.Phase == 0) { turnDone = s < 0; LastReason = "turn full (" + actions + " actions)"; return null; }
 
             // 1) 턴 시작에 조커 어빌리티(다운 샷): 적 버프 해제 + 피해 감소. 준비되면 매번 쓴다(라타토스크 오딘과 같은 방식).
             if (actions == 0 && sc.AbilityReady && !abilityUsed)
@@ -208,11 +240,11 @@ namespace RatBot
             for (int i = 0; i < 8; i++)
             {
                 SurtCard a = sc.Hand[i];
-                if (a == null || !a.Real || a.Type == SkillType.Ult) continue;
+                if (a == null || !a.Real || a.Type == SkillType.Ult || a.Dim) continue;
                 for (int j = i + 2; j < 8; j++)
                 {
                     SurtCard b = sc.Hand[j];
-                    if (b == null || !b.Real || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
+                    if (b == null || !b.Real || b.Dim || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
                     SurtAct m = new SurtAct();
                     m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[i + 1]; m.Y2 = SurtVision.HandY;
                     m.Why = "P2 move card " + j + "->" + (i + 1) + " (no skill type, maybe merge)";
@@ -223,7 +255,7 @@ namespace RatBot
             for (int j = 7; j >= 1; j--)
             {
                 SurtCard b = sc.Hand[j];
-                if (b == null || !b.Real || b.Type == SkillType.Ult) continue;
+                if (b == null || !b.Real || b.Type == SkillType.Ult || b.Dim) continue;
                 SurtAct m = new SurtAct();
                 m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[j - 1]; m.Y2 = SurtVision.HandY;
                 m.Why = "P2 move card " + j + "->" + (j - 1);
@@ -260,9 +292,9 @@ namespace RatBot
             {
                 if (skip != null && skip.Contains(c)) continue;
                 if (c.Type == SkillType.Ult && !allowUlt) continue;
+                if (c.Dim) continue;   // 리뷰 반영: 사용 불가로 보이는 카드는 아예 후보에서 뺀다
                 int sco = c.Type == SkillType.Ult ? 100 : c.Type == SkillType.Debuff ? 60 + 10 * c.Stars
                     : c.Type == SkillType.Attack ? 50 + 10 * c.Stars : c.Type == SkillType.Heal ? 10 : 0;
-                if (c.Dim) sco -= 80;
                 if (sco > bs) { bs = sco; best = c; }
             }
             return best;

@@ -60,14 +60,17 @@
 ## 인식하는 화면 (SurtVision.Read)
 | Screen | 근거 프레임 | 비고 |
 |---|---|---|
-| FloorList (+Floor=화살표 층, 없으면 0) | w_0229, w_0228 | Floor=0 이면 1층 클리어 후 초기화 대기 상태로 보임 |
+| FloorList (+Floor=화살표 층) | w_0229 | |
+| FloorList(Floor=마지막 층+1) / AllFloorsCleared | w_0228 | 화살표 없음 + 하단 "초기화" = 클리어 직후. 가정은 QUESTIONS.md Q4 |
+| FloorEntry | floor_entry_f1.png | 청록 "시작합니다!" + 갈색 패시브 판 + 베이지 능력치 줄(전투 연출 w_0198 오판 방지) |
 | PartyRegistration | party_registration.png, w_0001 | 파티 편성 버튼으로 들어간 화면도 같은 모양 |
 | Battle | 내 턴: 손패 3장 이상 판독 + 슬롯 4칸 판독 + 빈/지정 칸 있음 + ENEMY TURN 아님 | 전투 화면엔 층 표시가 없어 Floor는 마지막으로 본 층 목록 값 |
 | Info | 케나즈 설명창 w_0197·w_0203 | X(1000,170)로 닫기 |
 | Victory | w_0225 (확인 버튼이 뜬 뒤) | 보상 연출 중(w_0224)은 Unknown |
 | Unknown + `PowerSave=true` | bosslist_powersave.png | 루프가 화면을 한 번 탭해서 깨워야 함 |
 
-**프레임이 없어 아직 못 만든 화면**: FloorEntry(층 입장), OwnedFreePotion / StaminaFull(행동력 물약), Defeat, ResetConfirmation(초기화 확인창).
+**프레임이 없어 아직 못 만든 화면**: FloorEntryNeedsPotion, OwnedFreePotion / StaminaFull(행동력 물약), Defeat, Reward, ResetConfirmation(초기화 확인창).
+이 화면들의 Layout 좌표는 Missing이라 루프가 그 화면에서 입력 없이 멈춘다(안전).
 → 사용자가 다음에 이 화면들을 띄우면 `python3 -I tools/watch_frames.py 30`으로 찍어서 추가.
 
 ## 오프라인 테스트
@@ -76,10 +79,13 @@
 mcs -langversion:5 -out:h.exe -r:System.Drawing ../common/Device.cs Contracts.cs SurtVision.cs SurtStrategy.cs <Main 있는 테스트 파일>
 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono h.exe frames/*.png
 ```
-2026-12-03 결과(244장): Battle 56, FloorList 12, PartyRegistration 7, Victory 1, 나머지 Unknown(연출·적 턴·영웅 정보 화면 등).
+정답 라벨 회귀 테스트: `bash tests/run_tests.sh` (빌드 + RunTests + VisionTests, 라벨은 `tests/vision_labels.txt`). 2026-12-03: 34/34 통과.
+전체 프레임(254장) 분포: Battle 56, FloorList 12, PartyRegistration 7, FloorEntry 1, Info 2, Victory 1, 나머지 Unknown.
 `SurtVision.Dbg = new StringBuilder()`로 두면 카드·슬롯 원시값이 기록된다(임계값 다시 잡을 때).
 
 ## codex 작업공간에 요청 (반복 루프·common/·Contracts.cs 담당)
+> 2026-12-03 처리 상태: 1·2·4번은 Codex 작업자가 Program.cs에 반영(dev_serve.sh의 libgdiplus 경로, BattleInput 어댑터로 스와이프, 절전 탭 5초 간격).
+> 5번은 코디네이터가 Contracts.cs Layout에 반영. 3·6번은 SurtVision이 마지막 층 목록 값으로 Floor를 채우는 것으로 처리(QUESTIONS.md Q4).
 1. **맥에서 System.Drawing이 libgdiplus를 못 찾는다**: `mono`로 `Img.Load` 시 `DllNotFoundException: libgdiplus.dylib`.
    `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`를 `dev_serve.sh`에서 export 해 주세요(screencap PNG 디코딩도 같은 문제일 것).
 2. **스와이프 지원**: 2페이즈에 일반 스킬 대신 카드 이동(드래그)으로 칸을 채우려면 스와이프가 필요하다.

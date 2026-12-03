@@ -108,7 +108,17 @@ namespace RatBot
             if (IsVictory(im)) { sc.Screen = Screen.Victory; sc.Why = "victory"; sc.Floor = lastListFloor; return sc; }
             int fl = FloorListFloor(im);
             if (fl > 0) { lastListFloor = fl; sc.Screen = Screen.FloorList; sc.Floor = fl; sc.Why = "floorlist"; return sc; }
-            if (fl < 0) { sc.Screen = Screen.FloorList; sc.Floor = 0; sc.Why = "floorlist-no-arrow(reset?)"; return sc; }
+            if (fl < 0)
+            {
+                // 화살표 없는 층 목록 = 방금 깬 층 다음으로 못 가고 하단 버튼이 "초기화"인 상태(frames/w_0228).
+                // SurtRun은 클리어 뒤 "다음 층(Floor=깬 층+1)이 보이는 목록" 또는 AllFloorsCleared에서 초기화를 누른다 →
+                // 마지막으로 들어간 층 기준으로 맞춰 준다(가정, QUESTIONS.md Q4). 들어간 층을 모르면 0(루프는 기다리다 시간 초과로 멈춤).
+                if (lastListFloor >= 3) { sc.Screen = Screen.AllFloorsCleared; sc.Floor = 0; }
+                else { sc.Screen = Screen.FloorList; sc.Floor = lastListFloor > 0 ? lastListFloor + 1 : 0; }
+                sc.Why = "floorlist-no-arrow(after clear, reset button)";
+                return sc;
+            }
+            if (IsFloorEntry(im)) { sc.Screen = Screen.FloorEntry; sc.Floor = lastListFloor; sc.Why = "entry"; return sc; }
             if (IsPartyScreen(im)) { sc.Screen = Screen.PartyRegistration; sc.Why = "party"; return sc; }
 
             sc.Phase = ReadPhase(im);
@@ -332,7 +342,8 @@ namespace RatBot
             int xBtn = Count(im, 970, 140, 1035, 200, 1, delegate (int r, int g, int b) { return r > 220 && g > 220 && b > 220; });
             int green = Count(im, 700, 750, 790, 920, 2, delegate (int r, int g, int b) { return g > r + 60; });
             int blue = Count(im, 295, 750, 385, 920, 2, delegate (int r, int g, int b) { return b > r + 60; });
-            return red > 3000 && xBtn > 150 && green > 300 && blue > 300;
+            // 측정(w_0197·w_0203): red ~2200, X ~95, green ~878, blue ~2265
+            return red > 1500 && xBtn > 60 && green > 300 && blue > 300;
         }
 
         static bool IsVictory(Img im)
@@ -340,7 +351,23 @@ namespace RatBot
             // 금색 VICTORY 글자(y 330~470) + 아래 초록 "확인" 버튼 (frames/w_0225). 보상 상자가 뜨는 중간 화면(w_0224)은 버튼이 없어 제외.
             int gold = Count(im, 300, 330, 800, 470, 2, delegate (int r, int g, int b) { return r > 200 && g > 160 && b < 100; });
             int btn = Count(im, 390, 1760, 690, 1850, 2, delegate (int r, int g, int b) { return g > 140 && r < 120 && g > r + 40; });
-            return gold > 400 && btn > 1500;   // 측정(w_0225): gold 545, btn 4608. w_0224(버튼 전): btn 0
+            // 결과 화면 고유 표식: 랭크 경험치 막대(y 1170~1210). 채워진 하늘색 + 빈 부분의 어두운 바탕을 함께 센다
+            // (랭크업 직후 막대가 거의 비어도 잡히게, 리뷰 반영). 측정 w_0225: 하늘색만 1188.
+            int exp = Count(im, 340, 1170, 740, 1210, 2, delegate (int r, int g, int b) { return (b > 180 && g > 170 && r < 150) || r + g + b < 120; });
+            return gold > 400 && btn > 1500 && exp > 500;   // 측정(w_0225): gold 545, btn 4608. w_0224(버튼 전): btn 0
+        }
+
+        static bool IsFloorEntry(Img im)
+        {
+            // 층 입장 화면(frames/floor_entry_f1.png): 베이지 위쪽 + 아래 갈색 "마수 패시브" 판 + 청록 "시작합니다!" 버튼(행동력 30).
+            // 측정: teal 4460, 패시브 판 밝기 79, 위쪽 186. 층 목록·파티 화면은 teal 0.
+            // 행동력이 모자랄 때 모양(FloorEntryNeedsPotion)은 프레임이 없어 구분하지 못한다 → QUESTIONS.md
+            int teal = Count(im, 360, 1770, 720, 1890, 2, delegate (int r, int g, int b) { return g > 120 && b > 120 && r < 90; });
+            double panel = Bright(im, 40, 1400, 1040, 1700);
+            double top = Bright(im, 100, 300, 980, 400);
+            // 영웅 능력치 줄도 베이지(밝기 196). 전투 연출 w_0198(필살기)이 위 조건을 다 만족해 오판했던 것을 막는다(그 프레임 69).
+            double stats = Bright(im, 100, 1120, 800, 1240);
+            return teal > 2000 && panel < 120 && top > 150 && stats > 150;
         }
 
         int FloorListFloor(Img im)
