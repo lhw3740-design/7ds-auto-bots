@@ -50,6 +50,7 @@ namespace RatBot
         public SurtCard[] Hand = new SurtCard[8];
         public SlotKind[] Slot = new SlotKind[4];
         public SkillType[] SlotType = new SkillType[4];    // Marker 칸의 지정 타입
+        public int RedDebuff;     // 영웅 머리 위 빨간 디버프 아이콘(불꽃·폭발 등) 픽셀 수. 평소 0~90, 3페이즈 위기 900~1560
         public bool BossStance;   // 보스 버프 줄에 주황 자세(반격) 아이콘 [사용자: 자세 중 공격·어빌리티는 반격당함]
         public bool AbilityReady;                           // 조커 어빌리티 "다운 샷"(총 아이콘) 빨갛게 빛남
         public bool RuneReady;                              // 왼쪽 룬 문양 버튼 활성(아직 활성 상태를 본 적 없음 → 추정)
@@ -77,7 +78,7 @@ namespace RatBot
             }
             sb.Append("] hand=[");
             for (int i = 0; i < 8; i++) { if (i > 0) sb.Append(","); sb.Append(Hand[i] == null ? "?" : Hand[i].ToString()); }
-            sb.Append("] stance=" + (BossStance ? "YES" : "no") + " ability=" + (AbilityReady ? "ready" : "cd") + "(" + AbilityGlow + ") rune=" + (RuneReady ? "ON" : "off") + "(" + RuneSat + ")");
+            sb.Append("] red=" + RedDebuff + " stance=" + (BossStance ? "YES" : "no") + " ability=" + (AbilityReady ? "ready" : "cd") + "(" + AbilityGlow + ") rune=" + (RuneReady ? "ON" : "off") + "(" + RuneSat + ")");
             return sb.ToString();
         }
     }
@@ -146,6 +147,7 @@ namespace RatBot
                 if (sc.Slot[i] != SlotKind.Unknown) visible++;
             }
             sc.BossStance = BossStance(im);
+            sc.RedDebuff = Count(im, 140, 1130, 780, 1200, 2, delegate (int r, int g, int b) { return r > 200 && g < 60 && b < 60; });
             sc.AbilityGlow = AbilityGlow(im);
             sc.AbilityReady = sc.AbilityGlow > 1500;
             sc.RuneSat = RuneSaturation(im);

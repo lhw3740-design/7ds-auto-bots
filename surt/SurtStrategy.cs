@@ -46,6 +46,8 @@ namespace RatBot
         int actions, tapFails;
         DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
+        public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
+        bool healedThisTurn;
         bool cardPending, otherPending, turnDone, stanceBroken, lastWasBreak;   // stanceBroken: 이번 턴에 자세 해제 카드를 냄
         string blockedSig;
 
@@ -126,7 +128,7 @@ namespace RatBot
             if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
-                turnDone = false; blockedSig = null; stanceBroken = false; movedThisTurn = false;
+                turnDone = false; blockedSig = null; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
             }
             lastCall = now;
 
@@ -251,6 +253,19 @@ namespace RatBot
                         if (mv != null) { cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = true; mv.Why = "BOSS STANCE, no breaker <- " + mv.Why; return mv; }
                     }
                     LastReason = "boss stance, no breaker/heal/move -> attack anyway";
+                }
+            }
+
+            // ---- 파티에 빨간 디버프가 잔뜩 쌓임: 나시엔스 회복(전체 20% 회복 + 디버프 해제)을 일반 칸에 먼저 ----
+            // 근거: 실전 2026-12-03 두 판 모두 3페이즈에 불꽃 디버프가 전원에게 쌓인 뒤 전멸(frames/w_0745, w_1004, red 1300~1560).
+            // 폭발(케나즈 벌칙)이 이 회복으로 지워지는지는 미확인(QUESTIONS Q14) — 회복 자체만으로도 버티는 데 도움이 된다고 보고 넣음.
+            if (sc.RedDebuff > RedDanger && !healedThisTurn && kind != SlotKind.Marker)
+            {
+                SurtCard heal = Best(hand, SkillType.Heal, null);
+                if (heal != null)
+                {
+                    healedThisTurn = true;
+                    return CardTap(heal, "slot" + (s + 1) + " PARTY DEBUFFED (red=" + sc.RedDebuff + ") <- heal/cleanse");
                 }
             }
 
