@@ -50,3 +50,16 @@ ANALYSIS.md 개선안은 claude가 검토해서 SurtStrategy에 반영한다.
 | `giveup_confirm.png`(w_2581) | 전투 포기 확인창(사용자가 첫 판 포기) |
 | w_2861~w_2869 | 승리 연출 → VICTORY(보상 상자 3개) — 확인 버튼 뜨기 전에 녹화 종료 |
 요리는 w_2544~2546, w_2584~2590 구간 전체를 보면 순서가 나온다.
+
+## 2026-12-04 00:48 실전: 승리 → 초기화 흐름 (처음으로 끝까지 확인)
+| 파일 | 화면 |
+|---|---|
+| `floorlist_after_clear_f2arrow.png` | 1층 클리어(전원 생존) 후 층 목록: **2층에 화살표 + 하단 "초기화"**. w_0228(화살표 없음)과 다름 |
+| `reset_confirm.png` | **초기화 확인창**: "진행 중인 마수전 진행 정보를 초기화합니다…" 취소(370,1100) / **확인(715,1100)**. 재화 표시 없음 |
+| `after_reset_1.png` | 확인 직후 "마수전 진행 정보가 초기화되었습니다." 토스트 |
+| `floorlist_after_reset.png` | 초기화 후 바로 1층 화살표 층 목록 + 하단 "파티 편성" (파티 등록 화면 안 거침) |
+
+**버그(codex 담당):** 봇은 승리 확인까지 누른 뒤 `floorlist_after_clear_f2arrow.png`에서 "초기화" 버튼을 인식 못 해 90초 대기 후 정지
+(`timeout waiting in Return, last screen FloorList`). `loop_panels.txt`의 ResetButton SHA-256 정확 일치가 실기 화면과 안 맞음
+(w_0228 기준 해시). 버튼 글자·아이콘 위주 허용 오차 비교나 이 프레임 해시 추가가 필요. ResetConfirmation도 `reset_confirm.png`로 등록 부탁.
+초기화 확인창의 확인은 claude가 수동으로 눌렀다(사용자 승인된 실전 진행 중).
