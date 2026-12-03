@@ -211,6 +211,24 @@ namespace RatBot
             // 그 전에 누르면 탭이 무시되고 지정 칸을 모른 채 카드를 고른다 → 턴 첫 행동 전에 4.5초 기다린다.
             if (!TestMode && actions == 0 && (DateTime.UtcNow - turnSeen).TotalSeconds < 4.5) { LastReason = "wait kenaz marker"; return null; }
             int s = SlotForAction(sc, actions);
+            // 턴을 다 채웠다고 셌는데 내 턴 화면에서 일부 칸만 차 있고 빈 칸이 6초 넘게 그대로면 세기 오류로 보고 복구한다
+            // (실전 12-04 02:55:56: 카드 합치기로 손패가 늦게 줄어 마지막 탭을 성공으로 잘못 셈 → 마지막 칸을 비운 채 시간 초과).
+            // 턴이 끝나 넘어가는 중이면 칸이 전부 비거나 적 턴이 되므로 이 조건에 걸리지 않는다.
+            if (s < 0 && turnDone && !cardPending && (DateTime.UtcNow - lastTap).TotalSeconds > 6)
+            {
+                int filledNow = 0, emptyIdx = -1;
+                for (int i = 0; i < 4; i++)
+                {
+                    if (skipSlot[i] || sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
+                    if (sc.Slot[i] == SlotKind.Filled) filledNow++;
+                    else if (emptyIdx < 0 && (sc.Slot[i] == SlotKind.Empty || sc.Slot[i] == SlotKind.Marker || sc.Slot[i] == SlotKind.Fire)) emptyIdx = i;
+                }
+                if (filledNow > 0 && emptyIdx >= 0)
+                {
+                    Log.W("surt: turn counted full but slot" + (emptyIdx + 1) + " still open for 6s -> recount " + actions + " -> " + filledNow);
+                    actions = filledNow; turnDone = false; s = SlotForAction(sc, actions);
+                }
+            }
             // 다 냈다고 셌는데 빈 칸이 4초 넘게 남아 있으면 칸 기준으로 다시 센다(세기 오류 복구)
             if (s < 0 && !turnDone && (DateTime.UtcNow - lastTap).TotalSeconds > 4)   // 턴을 다 채운 뒤에는 다시 세지 않음(23:40:50 적 턴 중 재입력)
             {
