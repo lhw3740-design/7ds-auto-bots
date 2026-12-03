@@ -362,6 +362,10 @@ namespace RatBot
             // 자물쇠는 낸 카드 판정보다 먼저: 막 잠긴 자물쇠 칸은 금빛 테두리가 반짝여 타입 아이콘으로 오판됨(실전 frames/w_1907·w_1928)
             if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
             if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
+            // 회복 지정 칸은 어두운 초록 바탕(g 60~85) + 밝은 별(실전 3페이즈 frames/w_2770: 초록 1102) → 어둡다고 빈 칸으로 오판하던 것 수정.
+            // 빈 칸·다른 지정 칸·낸 카드의 초록 카드는 이 조건(대부분이 진한 초록) 근처도 안 감
+            int dkGreen = Count(im, x0, y0, x1, y1, 2, delegate (int r, int g, int b) { return g > r + 30 && g > 45 && g < 140 && b < g; });
+            if (dkGreen > tot * 0.35 && !icon && !lavender) { t = SkillType.Heal; return SlotKind.Marker; }
             if (dark > tot * 0.6) return SlotKind.Empty;
             // 하얗게 바랜 낸 카드(같은 프레임 3번 칸: 모든 색·어두움 0) → 낸 칸
             if (dark < tot / 20 && blue < 50 && green < 50 && purple < 50 && gold < 50 && darkRed < 50 && orange < 50 && lockOr < 50) return SlotKind.Filled;
