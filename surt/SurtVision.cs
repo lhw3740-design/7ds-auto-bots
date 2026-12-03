@@ -133,6 +133,8 @@ namespace RatBot
             if (IsFloorEntry(im)) { sc.Screen = Screen.FloorEntry; sc.Floor = lastListFloor; sc.Why = "entry"; return sc; }
             if (IsPartyScreen(im)) { sc.Screen = Screen.PartyRegistration; sc.Why = "party"; return sc; }
 
+            // 화면 전체가 하얗게/노랗게 번쩍이는 연출(frames/w_2888 입장 연출)은 전투 입력 화면이 아님
+            if (Bright(im, 0, 300, 1080, 1300) > 170) { sc.Why = "flash"; return sc; }
             sc.Phase = ReadPhase(im);
             if (sc.Phase == 0) { sc.Why = "no-phase"; return sc; }
             sc.Floor = lastListFloor;
@@ -319,6 +321,8 @@ namespace RatBot
             // 사용 불가로 표시하되 카드 칸은 차 있는 것으로 센다(타입 미상이라 전투 화면 판정에서 빠지던 문제).
             // 회색 아이콘 테두리 ring 5~17, 연출 중 어두운 카드(w_0198)는 0
             if (c.Type == SkillType.Unknown && lav < 100 && ring >= 4 && ring < 40 && br < 90) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
+            // 하얗게 바랜 카드(번개 효과, 실전 12-04 02:38, frames/white_sealed_hand.png): 밝은데(br 130~170) 아이콘 색·테두리가 전혀 없음 → 봉인으로 본다
+            if (c.Type == SkillType.Unknown && lav < 700 && ring < 4 && br >= 110 && red + pink + green == 0) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; MatchArt(im, c); return c; }
             int st = Count(im, x - 60, 1845, x + 40, 1885, 1, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 100; });
             c.Stars = st < 170 ? 1 : st < 280 ? 2 : 3;
@@ -359,6 +363,8 @@ namespace RatBot
             if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
             if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
             if (dark > tot * 0.6) return SlotKind.Empty;
+            // 하얗게 바랜 낸 카드(같은 프레임 3번 칸: 모든 색·어두움 0) → 낸 칸
+            if (dark < tot / 20 && blue < 50 && green < 50 && purple < 50 && gold < 50 && darkRed < 50 && orange < 50 && lockOr < 50) return SlotKind.Filled;
             // "스킬을 이동, 등록, 사용하거나 슬롯을 닫아 주세요." 안내 글자가 빈 칸 위에 겹친 경우(실전 2번 칸: dk974 go128)
             if (dark > tot * 0.4 && blue < 50 && green < 50 && purple < 50 && gold < 200 && darkRed < 100 && orange < 150 && lockOr < 200) return SlotKind.Empty;
             if (icon || lavender) return SlotKind.Filled;

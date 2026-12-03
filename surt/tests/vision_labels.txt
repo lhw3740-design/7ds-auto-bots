@@ -59,3 +59,5 @@ w_1928_235820.png | Battle | * | 3 | _,L,L,L | * | *
 reset_confirm_2.png | ResetConfirmation | * | * | * | * | *
 giveup_confirm.png | Unknown | * | * | * | * | *
 all_sealed_but_heal.png | Battle | * | 2 | _,_,F,_ | *,*,H,*,H,H,*,H | 340,1470
+white_sealed_hand.png | Battle | * | 2 | X,M:Heal,X,_ | * | *
+w_2888_005403.png | Unknown | * | * | * | * | *
