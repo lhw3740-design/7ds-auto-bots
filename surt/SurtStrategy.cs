@@ -48,7 +48,15 @@ namespace RatBot
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
         public bool TryRune = false;
         public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
-        bool healedThisTurn;
+        bool healedThisTurn, nasCombo;
+
+        // s 다음으로 열린(자물쇠·잠금 아닌) 칸. 콤보 2단계를 낼 칸이 남아 있는지 확인용
+        int NextOpenAfter(Scene sc, int s)
+        {
+            for (int j = s + 1; j < 4; j++)
+                if (!skipSlot[j] && sc.Slot[j] != SlotKind.Lock && sc.Slot[j] != SlotKind.Closed) return j;
+            return -1;
+        }
         bool cardPending, otherPending, turnDone, stanceBroken, lastWasBreak;   // stanceBroken: 이번 턴에 자세 해제 카드를 냄
         string blockedSig;
 
@@ -134,7 +142,7 @@ namespace RatBot
             if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
-                turnDone = false; blockedSig = null; closePending = -1; skipSlot = new bool[4]; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
+                turnDone = false; blockedSig = null; closePending = -1; skipSlot = new bool[4]; nasCombo = false; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
             }
             lastCall = now;
 
@@ -155,7 +163,8 @@ namespace RatBot
                 else
                 {
                     cardPending = false; tapFails++;
-                    if (lastWasBreak) stanceBroken = false;   // 해제 카드 탭이 안 먹혔으면 다시 시도하게
+                    if (lastWasBreak) stanceBroken = false;
+                    nasCombo = false;   // 콤보 1단계(회복) 탭이 안 먹혔으면 2단계도 취소   // 해제 카드 탭이 안 먹혔으면 다시 시도하게
                     Log.W("surt: card tap not registered (" + tapFails + ")");
                     if (tapFails >= 3) { blockedSig = Sig(sc); LastReason = "card taps keep failing - blocked"; return null; }
                 }
@@ -239,6 +248,18 @@ namespace RatBot
 
             // ---- 보스 자세: 자세 해제 카드를 먼저(카드는 칸 순서대로 발동 → 앞 칸일수록 먼저 맞음) ----
             bool stanceUp = sc.BossStance && !stanceBroken;
+            if (stanceUp && nasCombo)
+            {
+                // 콤보 2단계: 방금 나시엔스 회복을 냈다 → 나시엔스 1스킬(개성으로 랭크업돼 자세 해제)을 바로 낸다
+                SurtCard nas = null;
+                foreach (SurtCard c in hand) if (c.Art == "NAS_S1" && !c.Dim && (nas == null || c.Stars > nas.Stars)) nas = c;
+                nasCombo = false;
+                if (nas != null && (kind != SlotKind.Marker || nas.Type == want))
+                {
+                    stanceBroken = true; lastWasBreak = true;
+                    return CardTap(nas, "slot" + (s + 1) + " BOSS STANCE <- nasiens combo step2: S1 (ranked up by heal) breaks stance");
+                }
+            }
             if (stanceUp)
             {
                 SurtCard brk = null;
@@ -256,6 +277,19 @@ namespace RatBot
                 {
                     stanceBroken = true; lastWasBreak = true;
                     return CardTap(brk, "slot" + (s + 1) + " BOSS STANCE <- stance break first (" + brk.Art + ")");
+                }
+                // [사용자 확인 2026-12-04] 나시엔스가 회복(2스킬)을 쓰면 개성으로 나시엔스 스킬이 랭크업 →
+                // 1스킬이 2성 "베노머스 댄스"(자세 해제)가 된다. 해제 카드가 없으면 회복 → 바로 나시엔스 1스킬.
+                if (brk == null && (kind != SlotKind.Marker || want == SkillType.Heal) && s < 3)
+                {
+                    SurtCard heal = Best(hand, SkillType.Heal, null);
+                    bool hasS1 = false;
+                    foreach (SurtCard c in hand) if (c.Art == "NAS_S1" && !c.Dim) hasS1 = true;
+                    if (heal != null && hasS1 && NextOpenAfter(sc, s) >= 0)
+                    {
+                        nasCombo = true;
+                        return CardTap(heal, "slot" + (s + 1) + " BOSS STANCE, no breaker <- nasiens combo step1: heal (ranks up S1)");
+                    }
                 }
                 if (brk == null && kind != SlotKind.Marker)
                 {
