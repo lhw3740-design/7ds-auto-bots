@@ -46,6 +46,7 @@ namespace RatBot
         int actions, tapFails;
         DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
+        public bool TryRune = false;
         public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
         bool healedThisTurn;
         bool cardPending, otherPending, turnDone, stanceBroken, lastWasBreak;   // stanceBroken: 이번 턴에 자세 해제 카드를 냄
@@ -206,7 +207,9 @@ namespace RatBot
                 return SurtAct.Tap(SurtVision.AbilityX, SurtVision.AbilityY, "joker ability (down shot)");
             }
             // 2) 룬 문양 버튼: 활성으로 보이면 턴당 1번만 시도(기능 미확인, 로그로 확인)
-            if (sc.RuneReady && !runeTried)
+            // 실전 2026-12-03: 룬 버튼이 붉게 바뀌어도 누르면 "룬 스펠을 사용할 수 없는 상태입니다"(frames/rune_unusable_msg.png).
+            // 쓸 수 있는 모양을 모르므로 탭하지 않는다(TryRune=false). 확인되면 켠다.
+            if (TryRune && sc.RuneReady && !runeTried)
             {
                 runeTried = true; otherPending = true;
                 return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune button looks active (sat=" + sc.RuneSat + ") - experimental");
