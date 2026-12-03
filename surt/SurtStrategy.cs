@@ -59,7 +59,7 @@ namespace RatBot
         {
             for (int i = 0; i < 4 && n > 0; i++)
             {
-                if (sc.Slot[i] == SlotKind.Lock) continue;
+                if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
                 if (sc.Slot[i] != SlotKind.Empty) return false;
                 n--;
             }
@@ -95,7 +95,7 @@ namespace RatBot
             int n = 0;
             for (int i = 0; i < 4; i++)
             {
-                if (sc.Slot[i] == SlotKind.Lock) continue;
+                if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
                 if (sc.Slot[i] == SlotKind.Filled) n++; else break;
             }
             return n;
@@ -106,7 +106,7 @@ namespace RatBot
         {
             for (int i = 0; i < 4; i++)
             {
-                if (sc.Slot[i] == SlotKind.Lock) continue;
+                if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
                 if (k == 0) return i;
                 k--;
             }
@@ -130,7 +130,7 @@ namespace RatBot
             if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
-                turnDone = false; blockedSig = null; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
+                turnDone = false; blockedSig = null; closePending = -1; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
             }
             lastCall = now;
 
@@ -155,6 +155,12 @@ namespace RatBot
                     Log.W("surt: card tap not registered (" + tapFails + ")");
                     if (tapFails >= 3) { blockedSig = Sig(sc); LastReason = "card taps keep failing - blocked"; return null; }
                 }
+            }
+            if (closePending >= 0)
+            {
+                if (sc.Slot[closePending] == SlotKind.Closed) closePending = -1;
+                else if ((now - lastTap).TotalSeconds < 2.5) { LastReason = "wait slot close"; return null; }
+                else { Log.W("surt: slot close not registered"); closePending = -1; }
             }
             if (otherPending)
             {
@@ -191,7 +197,7 @@ namespace RatBot
                 int k = 0;
                 for (int i = 0; i < 4; i++)
                 {
-                    if (sc.Slot[i] == SlotKind.Lock) continue;
+                    if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
                     if (sc.Slot[i] == SlotKind.Empty) { Log.W("surt: recount actions " + actions + " -> " + k); actions = k; turnDone = false; s = i; break; }
                     k++;
                 }
@@ -248,15 +254,12 @@ namespace RatBot
                 }
                 if (brk == null && kind != SlotKind.Marker)
                 {
-                    // 해제 카드가 없으면 공격하지 않는 카드로 칸을 채운다: 회복 → 카드 이동 → (없으면) 평소 규칙
+                    // 해제 카드가 없으면 반격 안 받는 행동: 필살기([사용자 확인] 자세 중에도 반격 없음) → 회복 → 칸 잠그기
+                    SurtCard ultS = Best(hand, SkillType.Ult, null);
+                    if (ultS != null) return CardTap(ultS, "slot" + (s + 1) + " BOSS STANCE, no breaker <- ult (no counter)");
                     SurtCard heal = Best(hand, SkillType.Heal, null);
                     if (heal != null) return CardTap(heal, "slot" + (s + 1) + " BOSS STANCE, no breaker <- heal (no attack)");
-                    if (AllowSwipe)
-                    {
-                        SurtAct mv = MoveAct(sc);
-                        if (mv != null) { cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = true; mv.Why = "BOSS STANCE, no breaker <- " + mv.Why; return mv; }
-                    }
-                    LastReason = "boss stance, no breaker/heal/move -> attack anyway";
+                    return CloseSlot(s, "slot" + (s + 1) + " BOSS STANCE, no breaker/ult/heal <- close slot (no attack)");
                 }
             }
 
@@ -280,16 +283,9 @@ namespace RatBot
             {
                 SurtCard m = Best(hand, want, null);
                 if (m != null) return CardTap(m, "slot" + (s + 1) + " kenaz " + want + " <- matching card");
-                SurtCard u = Best(hand, SkillType.Ult, null);
-                if (u != null) return CardTap(u, "slot" + (s + 1) + " kenaz " + want + " <- ult (not a skill type)");
-                // ANALYSIS.md 제안4: 3페이즈에서 어차피 벌칙을 맞는 칸이면 공격 대신 회복(생존 우선)
-                if (sc.Phase == 3)
-                {
-                    SurtCard h = Best(hand, SkillType.Heal, null);
-                    if (h != null) return CardTap(h, "slot" + (s + 1) + " kenaz " + want + " MISMATCH unavoidable <- heal (P3 survive)");
-                }
-                SurtCard any = BestDamage(hand, null, false);
-                return CardTap(any, "slot" + (s + 1) + " kenaz " + want + " MISMATCH unavoidable (no " + want + "/ult)");
+                // [사용자 확인 2026-12-03] 필살기는 지정 칸 규칙을 "못 지킨" 것으로 판정된다 → 지정 칸에 필살기 금지.
+                // [사용자 확인] 칸을 누르면 X로 잠기고 아무것도 안 하고 넘길 수 있다 → 맞는 카드가 없으면 그 칸을 잠근다(벌칙 회피).
+                return CloseSlot(s, "slot" + (s + 1) + " kenaz " + want + " no matching card <- close slot (X)");
             }
 
             // 일반 칸: 이번 턴 뒤쪽 지정 칸에 쓸 카드를 먼저 떼어 둔다
@@ -298,7 +294,6 @@ namespace RatBot
             {
                 if (sc.Slot[j] != SlotKind.Marker) continue;
                 SurtCard m = Best(hand, sc.SlotType[j], reserved);
-                if (m == null) m = Best(hand, SkillType.Ult, reserved);
                 if (m != null) reserved.Add(m);
             }
             // 버프·자세 지정은 필살기로만 맞출 수 있으니 필살기 1장은 남겨 둔다(지정 칸이 없는 턴에도)
@@ -306,8 +301,8 @@ namespace RatBot
             foreach (SurtCard c in hand) if (c.Type == SkillType.Ult && !reserved.Contains(c)) ults++;
             // ANALYSIS.md 제안2: 이번 턴 남은 열린 칸이 이 칸 하나뿐이면 필살기를 아끼지 않는다(21:00:42 필살기 보유 중 일반 공격)
             int openLeft = 0;
-            for (int j = s; j < 4; j++) if (sc.Slot[j] != SlotKind.Lock) openLeft++;
-            bool useUlt = ults >= 2 || (openLeft == 1 && ults >= 1 && !sc.BossStance);
+            for (int j = s; j < 4; j++) if (sc.Slot[j] != SlotKind.Lock && sc.Slot[j] != SlotKind.Closed) openLeft++;
+            bool useUlt = true;   // [사용자 확인] 필살기는 바로 쓴다(지정 칸엔 못 넣으니 아낄 이유가 없음). openLeft는 로그용
             SurtCard pick = BestDamage(hand, reserved, useUlt);
             if (pick == null) pick = BestDamage(hand, null, true);
             if (pick == null) { LastReason = "nothing to play"; return null; }
@@ -366,6 +361,15 @@ namespace RatBot
             }
             return null;
         }
+
+        // 칸 잠그기(X): 칸 자체를 누른다. 다시 눌러도 풀리지 않음(실전 확인) → 반복 탭 위험 없음.
+        // 잠근 칸은 SlotKind.Closed로 읽혀 SlotForAction이 건너뛴다 → actions는 늘리지 않는다.
+        SurtAct CloseSlot(int s, string why)
+        {
+            closePending = s; otherPending = false; lastTap = DateTime.UtcNow;
+            return SurtAct.Tap(SurtVision.SlotX[s], SurtVision.SlotY, why);
+        }
+        int closePending = -1;
 
         SurtAct CardTap(SurtCard c, string why)
         {

@@ -15,6 +15,7 @@ namespace RatBot
                 case SlotKind.Empty: return "_";
                 case SlotKind.Filled: return "X";
                 case SlotKind.Lock: return "L";
+                case SlotKind.Closed: return "x";
                 case SlotKind.Fire: return "F";
                 case SlotKind.Marker: return "M:" + scene.SlotType[i];
                 default: return "?";

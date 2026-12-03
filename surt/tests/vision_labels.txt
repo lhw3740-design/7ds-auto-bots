@@ -29,7 +29,7 @@ w_0072_163756.png | Battle | * | 1 | _,_,_,M:Stance | A,A,D,A,A,D,A,H | *
 w_0082_163817.png | Battle | * | 2 | _,_,F,_ | * | *
 w_0138_164012.png | Battle | * | 2 | F,_,_,_ | * | *
 w_0137_164010.png | Battle | * | 2 | _,_,_,_ | * | 611,1760
-w_0150_164036.png | Battle | * | 3 | M:Stance,_,_,_ | *,*,*,U,U,U,*,* | 493,1760
+w_0150_164036.png | Battle | * | 3 | M:Stance,_,_,_ | *,*,*,U,U,U,*,* | 340,1470
 w_0154_164045.png | Battle | * | 3 | X,X,X,_ | * | *
 w_0191_164201.png | Battle | * | 3 | X,X,X,_ | * | *
 w_0205_164253.png | Battle | * | 3 | _,M:Attack,_,L | * | 535,1310
@@ -52,3 +52,4 @@ w_0840_210402.png | ArInstall | * | * | * | * | -
 w_0831_210058.png | Unknown | * | * | * | * | -
 w_0832_210100.png | Unknown | * | * | * | * | -
 w_0834_210349.png | Defeat | * | * | * | * | -
+slot_closed_x.png | Battle | * | 1 | _,_,M:Attack,x | * | *

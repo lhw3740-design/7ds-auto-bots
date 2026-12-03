@@ -19,7 +19,7 @@ namespace RatBot
     //  Fire   = 2페이즈에 놓이는 주황 불꽃 카드(의미 미확인, frames/w_0082·w_0138)
     //  Lock   = 빨간 자물쇠(봉인된 칸, frames/w_0205 4번 칸)
     //  Filled = 우리가 낸 카드
-    public enum SlotKind { Empty, Marker, Fire, Lock, Filled, Unknown }
+    public enum SlotKind { Empty, Marker, Fire, Lock, Filled, Unknown, Closed }   // Closed: 우리가 칸을 눌러 X로 잠근 칸(건너뜀)
 
     public class SurtCard
     {
@@ -73,7 +73,7 @@ namespace RatBot
             {
                 if (i > 0) sb.Append(",");
                 SlotKind k = Slot[i];
-                sb.Append(k == SlotKind.Empty ? "_" : k == SlotKind.Filled ? "X" : k == SlotKind.Lock ? "L" : k == SlotKind.Fire ? "F"
+                sb.Append(k == SlotKind.Empty ? "_" : k == SlotKind.Filled ? "X" : k == SlotKind.Closed ? "x" : k == SlotKind.Lock ? "L" : k == SlotKind.Fire ? "F"
                     : k == SlotKind.Marker ? "M:" + SlotType[i] : "?");
             }
             sb.Append("] hand=[");
@@ -334,6 +334,11 @@ namespace RatBot
             //  불꽃(w_0082 3번) lock434 dr407 go183 · 버프 지정(w_0046 3번) bl1747 · 자세 지정(w_0072 4번) go405
             // 카드 이동 칸: 가운데 하늘색 화살표 아이콘(빈 칸·불꽃 칸 위 모두). 측정: 이동 칸 366~368, 버프 지정 칸 279(파랑이 넓어 아래 조건으로 제외), 필살기 ≤98
             int moveIcon = Count(im, x - 35, 1445, x + 35, 1500, 2, delegate (int r, int g, int b) { return b > 235 && g > 200 && r < 235; });
+            // 칸을 눌러 X로 잠근 칸: 주황 테두리 + 하늘색 카드 + 주황 X (실전 2026-12-03, frames/slot_closed_x.png: 주황 108, 하늘색 307).
+            // 다른 칸은 주황≥60 & 하늘색≥200을 동시에 만족하지 않음(자세 지정 561/0, 이동 칸 0~22/314~329)
+            int closeOr = Count(im, x - 55, 1385, x + 55, 1565, 2, delegate (int r, int g, int b) { return r > 220 && g > 90 && g < 180 && b < 60; });
+            int closeCy = Count(im, x - 40, 1420, x + 40, 1530, 2, delegate (int r, int g, int b) { return b > 200 && g > 200 && r < 200; });
+            if (closeOr >= 60 && closeCy >= 200) return SlotKind.Closed;
             if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
             if (dark > tot * 0.6) return SlotKind.Empty;
             if (icon || lavender) return SlotKind.Filled;
