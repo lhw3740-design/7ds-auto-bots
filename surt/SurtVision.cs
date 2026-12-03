@@ -343,10 +343,11 @@ namespace RatBot
             int closeOr = Count(im, x - 55, 1385, x + 55, 1565, 2, delegate (int r, int g, int b) { return r > 220 && g > 90 && g < 180 && b < 60; });
             int closeCy = Count(im, x - 40, 1420, x + 40, 1530, 2, delegate (int r, int g, int b) { return b > 200 && g > 200 && r < 200; });
             if (closeOr >= 60 && closeCy >= 200) return SlotKind.Closed;
+            // 자물쇠는 낸 카드 판정보다 먼저: 막 잠긴 자물쇠 칸은 금빛 테두리가 반짝여 타입 아이콘으로 오판됨(실전 frames/w_1907·w_1928)
+            if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
             if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
             if (dark > tot * 0.6) return SlotKind.Empty;
             if (icon || lavender) return SlotKind.Filled;
-            if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
             if (lockOr > 300 && gold > 100 && darkRed > 200) return SlotKind.Fire;   // 빛나는 금색 자세 지정 칸은 dr≈0
             // 지정 칸(케나즈) 후보: 단색 계열이 넓게 차지. 카드 이동(파란 화살표)·애니메이션 중 카드도 여기 걸릴 수 있어
             // 전략 쪽에서 "이번 턴에 이미 채운 칸 수"와 함께 해석한다.
