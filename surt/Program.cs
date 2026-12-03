@@ -41,14 +41,15 @@ namespace RatBot
                 case "quit": stopAuto = quit = true; return "bye";
                 case "run":
                     int loops = 20, maxFloor = 1;
-                    if (args.Length > 3 || args.Length > 1 && !int.TryParse(args[1], out loops)
+                    bool resume = args.Length > 3 && args[3] == "resume";
+                    if (args.Length > 4 || args.Length > 3 && !resume || args.Length > 1 && !int.TryParse(args[1], out loops)
                         || args.Length > 2 && !int.TryParse(args[2], out maxFloor)
                         || loops < 1 || maxFloor < 1 || maxFloor > 3)
-                        return "usage: run [positive count] [maxFloor 1-3]";
+                        return "usage: run [positive count] [maxFloor 1-3] [resume]";
                     if (autoThread != null && autoThread.IsAlive) return "already running";
                     stopAuto = false;
                     autoThread = new Thread(delegate() {
-                        try { Run(loops, maxFloor); }
+                        try { Run(loops, maxFloor, resume); }
                         catch (Exception ex) { Log.W("run stopped: " + ex); }
                     });
                     autoThread.IsBackground = true;
@@ -73,10 +74,11 @@ namespace RatBot
             }
         }
 
-        static void Run(int loops, int maxFloor)
+        static void Run(int loops, int maxFloor, bool resume)
         {
             BattleInput battle = new BattleInput();
-            SurtRun run = new SurtRun(loops, maxFloor, battle);
+            SurtRun run = new SurtRun(loops, maxFloor, battle, resume);
+            if (resume) vision.AssumeFloor(1);   // 전투 화면엔 층 표시가 없다 → 이어 하기는 1층으로 본다
             DateTime nextWake = DateTime.MinValue;
             DateTime deadline = DateTime.UtcNow.AddSeconds(60);
             DateTime checkArUntil = DateTime.MinValue;
@@ -106,7 +108,7 @@ namespace RatBot
                             Log.W("stop: uncalibrated action for " + scene.Screen);
                             return;
                         }
-                        if (swipe) A.Swipe(p.X, p.Y, gesture.X2, gesture.Y2, 400);
+                        if (swipe) A.Swipe(p.X, p.Y, gesture.X2, gesture.Y2, 900)   /* 실전 2026-12-03: 400ms 드래그는 게임이 카드 이동으로 안 받음 */;
                         else A.Tap(p.X, p.Y);
                         if (scene.PowerSave) nextWake = DateTime.UtcNow.AddSeconds(5);
                         if (scene.Screen == Screen.FloorEntry) checkArUntil = DateTime.UtcNow.AddSeconds(45);

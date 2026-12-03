@@ -102,6 +102,7 @@ namespace RatBot
         static readonly int[] FloorArrowY = { 1355, 1045, 735 };
 
         public static System.Text.StringBuilder Dbg;   // 오프라인 보정용 원시값 기록(null이면 안 씀)
+        public void AssumeFloor(int f) { lastListFloor = f; }
         int lastListFloor;   // 층 목록에서 마지막으로 본 현재 층 → 입장/전투 화면의 Floor로 쓴다(전투 화면엔 층 표시가 없음)
 
         public Scene Read(Img im)
@@ -112,6 +113,7 @@ namespace RatBot
 
             if (IsPowerSave(im)) { sc.PowerSave = true; sc.Why = "powersave"; return sc; }
             if (IsKenazInfo(im)) { sc.Screen = Screen.Info; sc.Why = "kenaz-info"; sc.Floor = lastListFloor; return sc; }
+            if (IsDefeat(im)) { sc.Screen = Screen.Defeat; sc.Why = "defeat"; sc.Floor = lastListFloor; return sc; }
             if (IsVictory(im)) { sc.Screen = Screen.Victory; sc.Why = "victory"; sc.Floor = lastListFloor; return sc; }
             int fl = FloorListFloor(im);
             if (fl > 0) { lastListFloor = fl; sc.Screen = Screen.FloorList; sc.Floor = fl; sc.Why = "floorlist"; return sc; }
@@ -328,6 +330,9 @@ namespace RatBot
             if (Dbg != null) Dbg.Append(" s" + i + "(lock" + lockOr + " dr" + darkRed + " bl" + blue + " go" + gold + " gr" + green + " pu" + purple + " or" + orange + " dk" + dark + "/" + tot + " ic" + icon + " lav" + lavender + ")");
             // 측정값(frames): 빈 칸 dk≈2080/2200 · 자물쇠(w_0205 4번) lock220 dr955 go0 · 공격 지정(w_0205 2번) dr1017
             //  불꽃(w_0082 3번) lock434 dr407 go183 · 버프 지정(w_0046 3번) bl1747 · 자세 지정(w_0072 4번) go405
+            // 카드 이동 칸: 가운데 하늘색 화살표 아이콘(빈 칸·불꽃 칸 위 모두). 측정: 이동 칸 366~368, 버프 지정 칸 279(파랑이 넓어 아래 조건으로 제외), 필살기 ≤98
+            int moveIcon = Count(im, x - 35, 1445, x + 35, 1500, 2, delegate (int r, int g, int b) { return b > 235 && g > 200 && r < 235; });
+            if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
             if (dark > tot * 0.6) return SlotKind.Empty;
             if (icon || lavender) return SlotKind.Filled;
             if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
@@ -336,7 +341,7 @@ namespace RatBot
             // 전략 쪽에서 "이번 턴에 이미 채운 칸 수"와 함께 해석한다.
             if (blue > tot * 0.3) { t = SkillType.Buff; return SlotKind.Marker; }
             if (green > tot * 0.3) { t = SkillType.Heal; return SlotKind.Marker; }
-            if (purple > tot * 0.3) { t = SkillType.Debuff; return SlotKind.Marker; }
+            if (purple > tot * 0.15) { t = SkillType.Debuff; return SlotKind.Marker; }   // 실전 2026-12-03: 어두운 보라 지정 칸 432/2200 (프레임 stuck_2049)
             if (gold > tot * 0.12) { t = SkillType.Stance; return SlotKind.Marker; }
             if (darkRed > tot * 0.35) { t = SkillType.Attack; return SlotKind.Marker; }   // 빨강 바탕 + 흰 삼지창
             return SlotKind.Unknown;
@@ -439,8 +444,20 @@ namespace RatBot
             int btn = Count(im, 390, 1760, 690, 1850, 2, delegate (int r, int g, int b) { return g > 140 && r < 120 && g > r + 40; });
             // 결과 화면 고유 표식: 랭크 경험치 막대(y 1170~1210). 채워진 하늘색 + 빈 부분의 어두운 바탕을 함께 센다
             // (랭크업 직후 막대가 거의 비어도 잡히게, 리뷰 반영). 측정 w_0225: 하늘색만 1188.
-            int exp = Count(im, 340, 1170, 740, 1210, 2, delegate (int r, int g, int b) { return (b > 180 && g > 170 && r < 150) || r + g + b < 120; });
-            return gold > 400 && btn > 1500 && exp > 500;   // 측정(w_0225): gold 545, btn 4608. w_0224(버튼 전): btn 0
+            // 실전 2026-12-03: 전투 공격 연출(금색 고리 + 아래 초록 회복 카드, frames/w_0651·w_0653)을 승리로 오판 → 손패 줄을 탭함.
+            // 하늘색 경험치 막대만 세고(어두운 바탕 제외), 전투 화면의 페이즈 표시(해골+Phase 배너)가 없어야 승리로 본다.
+            int exp = Count(im, 340, 1170, 740, 1210, 2, delegate (int r, int g, int b) { return b > 180 && g > 170 && r < 150; });
+            return gold > 400 && btn > 1500 && exp > 500 && ReadPhase(im) == 0;   // 측정(w_0225): gold 545, btn 4608. w_0224(버튼 전): btn 0
+        }
+
+        static bool IsDefeat(Img im)
+        {
+            // 패배 화면(실전 2026-12-03, frames/stuck_2102): 붉은 위쪽 + 가운데 회갈색 두루마리(118,111,96) + 초록 "확인"(540,1800).
+            // "전투 패배 시 행동력이 소비되지 않습니다". 승리 화면·전투 연출은 두루마리 색이 거의 없다.
+            int scroll = Count(im, 150, 760, 930, 1100, 4, delegate (int r, int g, int b) { return r > 100 && r < 140 && g > 95 && g < 130 && b > 80 && b < 115 && r > b + 10; });
+            int red = Count(im, 0, 0, 1080, 300, 4, delegate (int r, int g, int b) { return r > 150 && g < 60 && b < 60; });
+            int btn = Count(im, 390, 1760, 690, 1850, 2, delegate (int r, int g, int b) { return g > 140 && r < 120 && g > r + 40; });
+            return scroll > 8000 && red > 1000 && btn > 1500 && ReadPhase(im) == 0;
         }
 
         static bool IsFloorEntry(Img im)

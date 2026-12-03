@@ -71,6 +71,14 @@ namespace RatBot
             return new Point(a.X, a.Y);
         }
 
+        static int HandCount(Scene sc)
+        {
+            int n = 0; foreach (SurtCard c in sc.Hand) if (c != null && !c.Empty) n++; return n;
+        }
+        string stableSig; DateTime stableSince = DateTime.MinValue;
+        int handAtTap; bool swipePending, movedThisTurn;   // 카드 이동은 손패 수가 안 줄 수 있어 손패 모양 변화로 성공 판정
+        DateTime handWaitSince = DateTime.MinValue;
+
         static string Sig(Scene sc)
         {
             System.Text.StringBuilder b = new System.Text.StringBuilder();
@@ -118,7 +126,7 @@ namespace RatBot
             if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
-                turnDone = false; blockedSig = null; stanceBroken = false;
+                turnDone = false; blockedSig = null; stanceBroken = false; movedThisTurn = false;
             }
             lastCall = now;
 
@@ -132,7 +140,9 @@ namespace RatBot
             if (cardPending)
             {
                 double dt = (now - lastTap).TotalSeconds;
-                if (Sig(sc) != sigAtTap || FilledPrefix(sc) > actions) { actions++; cardPending = false; tapFails = 0; }
+                // 탭 성공 = 손패 카드 수가 줄었거나 칸이 더 찼을 때만. 손패 모양만 바뀐 건(카드 합치기 A→A2 등) 성공으로 안 센다
+                // (2026-12-03 실전: 합치기를 성공으로 세서 3장만 내고 "턴 완료"로 멈춘 버그)
+                if (HandCount(sc) < handAtTap || FilledPrefix(sc) > actions || (swipePending && Sig(sc) != sigAtTap)) { actions++; cardPending = false; swipePending = false; tapFails = 0; }
                 else if (dt < 3.0) { LastReason = "wait card anim"; return null; }
                 else
                 {
@@ -161,7 +171,27 @@ namespace RatBot
 
         SurtAct Choose(Scene sc)
         {
+            // 턴 시작인데 손패가 덜 깔렸으면(빈 칸) 기다린다 — 적 턴 연출 중 카드를 누르던 문제(2026-12-03 실전)
+            // 턴 시작은 손패가 다 깔린 뒤에만 — 적 턴·공격 연출 중(손패 일부만 보임) 카드를 누르던 문제(2026-12-03 실전, frames/w_0653).
+            // 8장이면 바로, 8장 미만이면(영웅이 죽어 손패가 줄어든 경우, frames/stuck_2059) 손패 모양이 2초 이상 그대로일 때.
+            if (actions == 0 && HandCount(sc) < 8)
+            {
+                string sig = Sig(sc);
+                if (sig != stableSig) { stableSig = sig; stableSince = DateTime.UtcNow; }
+                if (TestMode || (DateTime.UtcNow - stableSince).TotalSeconds < 2) { LastReason = "wait hand dealt (" + HandCount(sc) + "/8)"; return null; }
+            }
             int s = SlotForAction(sc, actions);
+            // 다 냈다고 셌는데 빈 칸이 4초 넘게 남아 있으면 칸 기준으로 다시 센다(세기 오류 복구)
+            if (s < 0 && (DateTime.UtcNow - lastTap).TotalSeconds > 4)
+            {
+                int k = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    if (sc.Slot[i] == SlotKind.Lock) continue;
+                    if (sc.Slot[i] == SlotKind.Empty) { Log.W("surt: recount actions " + actions + " -> " + k); actions = k; turnDone = false; s = i; break; }
+                    k++;
+                }
+            }
             if (s < 0 || sc.Phase == 0) { turnDone = s < 0; LastReason = "turn full (" + actions + " actions)"; return null; }
 
             // 1) 턴 시작에 조커 어빌리티(다운 샷): 적 버프 해제 + 피해 감소. 준비되면 매번 쓴다(라타토스크 오딘과 같은 방식).
@@ -180,7 +210,7 @@ namespace RatBot
                 return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune button looks active (sat=" + sc.RuneSat + ") - experimental");
             }
 
-            curSig = Sig(sc);
+            curSig = Sig(sc); curHand = HandCount(sc);
             lastWasBreak = false;
             List<SurtCard> hand = new List<SurtCard>();
             foreach (SurtCard c in sc.Hand) if (c != null && c.Real) hand.Add(c);
@@ -195,7 +225,15 @@ namespace RatBot
             if (stanceUp)
             {
                 SurtCard brk = null;
-                foreach (SurtCard c in hand) if (c.BreaksStance && !c.Dim && (brk == null || c.Stars > brk.Stars)) brk = c;
+                // 뒤쪽 케나즈 지정 칸이 원하는 타입의 해제 카드는 아껴 둔다(실전 2026-12-03 P3: 나시엔스(디버프)를 해제에 써서 디버프 칸을 못 맞춤)
+                HashSet<SkillType> needed = new HashSet<SkillType>();
+                for (int j = s + 1; j < 4; j++) if (sc.Slot[j] == SlotKind.Marker) needed.Add(sc.SlotType[j]);
+                foreach (SurtCard c in hand)
+                {
+                    if (!c.BreaksStance || c.Dim) continue;
+                    bool cn = needed.Contains(c.Type), bn = brk != null && needed.Contains(brk.Type);
+                    if (brk == null || (bn && !cn) || (bn == cn && c.Stars > brk.Stars)) brk = c;
+                }
                 // 지정 칸이면 타입이 맞을 때만 해제 카드를 넣고, 아니면 지정 칸 규칙을 따른다(가정, QUESTIONS Q12)
                 if (brk != null && (kind != SlotKind.Marker || brk.Type == want))
                 {
@@ -210,7 +248,7 @@ namespace RatBot
                     if (AllowSwipe)
                     {
                         SurtAct mv = MoveAct(sc);
-                        if (mv != null) { cardPending = true; sigAtTap = curSig; mv.Why = "BOSS STANCE, no breaker <- " + mv.Why; return mv; }
+                        if (mv != null) { cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = true; mv.Why = "BOSS STANCE, no breaker <- " + mv.Why; return mv; }
                     }
                     LastReason = "boss stance, no breaker/heal/move -> attack anyway";
                 }
@@ -253,11 +291,16 @@ namespace RatBot
             // 필살기는 수르트 강화를 일으키지 않음 [웹] → 있으면 전부 필살기
             SurtCard u = Best(hand, SkillType.Ult, null);
             if (u != null) return CardTap(u, "P2 slot" + (s + 1) + (kind == SlotKind.Fire ? " fire" : "") + " <- ult");
-            // 일반 스킬 대신 카드 이동(타입 없음)으로 칸 채우기 — 루프가 스와이프를 지원할 때만
-            if (AllowSwipe)
+            // 카드 이동은 턴당 1번, 같은 카드 합치기(랭크업)일 때만. 이동만 하면 피해가 0이라 페이즈가 안 끝난다
+            // (실전 2026-12-03: 2페이즈에서 이동만 4번 해서 피해 없이 턴을 넘김)
+            if (AllowSwipe && !movedThisTurn)
             {
                 SurtAct mv = MoveAct(sc);
-                if (mv != null) { cardPending = true; sigAtTap = curSig; return mv; }
+                if (mv != null && mv.Why.Contains("merge"))
+                {
+                    movedThisTurn = true;
+                    cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = true; return mv;
+                }
             }
             // 어쩔 수 없이 일반 스킬: 빨리 3페이즈로 넘기도록 가장 센 카드
             SurtCard p = BestDamage(hand, null, false);
@@ -276,6 +319,7 @@ namespace RatBot
                 {
                     SurtCard b = sc.Hand[j];
                     if (b == null || !b.Real || b.Dim || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
+                    if (a.Art == "?" || a.Art != b.Art) continue;   // 같은 스킬(같은 그림)끼리만 합쳐진다
                     SurtAct m = new SurtAct();
                     m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[i + 1]; m.Y2 = SurtVision.HandY;
                     m.Why = "P2 move card " + j + "->" + (i + 1) + " (no skill type, maybe merge)";
@@ -298,10 +342,10 @@ namespace RatBot
         SurtAct CardTap(SurtCard c, string why)
         {
             if (c == null) return null;
-            cardPending = true; sigAtTap = curSig;
+            cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = false;
             return SurtAct.Tap(c.X, SurtVision.HandY, why + " [card" + c.Index + " " + c + "]");
         }
-        string curSig;
+        string curSig; int curHand;
 
         // 지정 타입 중 별이 가장 높은 카드(어두운 카드 제외)
         static SurtCard Best(List<SurtCard> hand, SkillType t, HashSet<SurtCard> skip)
@@ -326,6 +370,8 @@ namespace RatBot
                 if (c.Dim) continue;   // 리뷰 반영: 사용 불가로 보이는 카드는 아예 후보에서 뺀다
                 int sco = c.Type == SkillType.Ult ? 100 : c.Type == SkillType.Debuff ? 60 + 10 * c.Stars
                     : c.Type == SkillType.Attack ? 50 + 10 * c.Stars : c.Type == SkillType.Heal ? 10 : 0;
+                // 자세 해제 카드는 보스 자세 때 쓰도록 아껴 둔다(2026-12-03 실전: 1턴에 써 버려 2턴 자세 때 없었음)
+                if (c.BreaksStance) sco -= 45;
                 if (sco > bs) { bs = sco; best = c; }
             }
             return best;

@@ -15,6 +15,12 @@ namespace RatBot
         Screen lastTap = Screen.Unknown;
         public string Finished { get; private set; }
 
+        // resume: 봇을 전투 도중에 다시 켰을 때 바로 Fight 단계(1층)부터 이어서 싸운다
+        public SurtRun(int loops, int maxFloor, ISurtStrategy strategy, bool resume) : this(loops, maxFloor, strategy)
+        {
+            if (resume) stage = Stage.Fight;
+        }
+
         public SurtRun(int loops, int maxFloor, ISurtStrategy strategy)
         {
             this.loops = loops;
