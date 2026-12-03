@@ -54,6 +54,7 @@ namespace RatBot
         public int RedDebuff;     // 영웅 머리 위 빨간 디버프 아이콘(불꽃·폭발 등) 픽셀 수. 평소 0~90, 3페이즈 위기 900~1560
         public bool BossStance;   // 보스 버프 줄에 주황 자세(반격) 아이콘 [사용자: 자세 중 공격·어빌리티는 반격당함]
         public bool AbilityReady;                           // 조커 어빌리티 "다운 샷"(총 아이콘) 빨갛게 빛남
+        public int RuneGreen;
         public bool RuneReady;                              // 왼쪽 룬 문양 버튼 활성(아직 활성 상태를 본 적 없음 → 추정)
         public int RuneSat, AbilityGlow;                    // 로그·보정용 원시값
         public bool PowerSave;                              // "호크를 깨워서 절전 모드 해제" 화면
@@ -154,7 +155,10 @@ namespace RatBot
             sc.AbilityReady = sc.AbilityGlow > 700;
             sc.RuneSat = RuneSaturation(im);
             // 회색 상태 채도 ~10~20(측정). 활성 상태는 아직 못 봤다 → 채도가 크게 오르면 활성으로 추정.
-            sc.RuneReady = sc.RuneSat > 45;
+            // [사용자 플레이 2026-12-04 00:40, frames/rune_spell_heal_used.png] 룬 스펠 "회복의 형상"(아군 과열 해제 + 생명력 50% 회복)은
+            // 버튼이 초록색으로 빛날 때 쓸 수 있다(초록 픽셀 58~66). 붉은 상태(빨강 116~160)는 "사용할 수 없는 상태"(frames/rune_unusable_msg.png).
+            sc.RuneGreen = Count(im, 45, 1290, 125, 1370, 2, delegate (int r, int g, int b) { return g > 170 && r < 170 && g > b + 40; });
+            sc.RuneReady = sc.RuneGreen >= 30;
             bool enemyTurn = EnemyTurnBanner(im);
             if (handOk >= 3 && visible == 4 && sc.OpenSlot >= 0 && !enemyTurn)
             {

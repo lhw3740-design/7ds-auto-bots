@@ -46,7 +46,7 @@ namespace RatBot
         int actions, tapFails;
         DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
-        public bool TryRune = false;
+        public bool TryRune = true;   // 초록 룬(회복의 형상)일 때만 RuneReady
         public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
         bool healedThisTurn, nasCombo;
         DateTime turnSeen = DateTime.MinValue;
@@ -240,7 +240,7 @@ namespace RatBot
             if (TryRune && sc.RuneReady && !runeTried)
             {
                 runeTried = true; otherPending = true;
-                return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune button looks active (sat=" + sc.RuneSat + ") - experimental");
+                return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune spell (green, heal 50% + overheat cleanse) g=" + sc.RuneGreen);
             }
 
             curSig = Sig(sc); curHand = HandCount(sc);
