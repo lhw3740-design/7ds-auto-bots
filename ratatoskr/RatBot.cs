@@ -102,8 +102,8 @@ namespace RatBot
             string env = Environment.GetEnvironmentVariable("RB_ADB");
             if (!string.IsNullOrEmpty(env) && File.Exists(env)) return env;
             string[] cands = {
-                // BlueStacks Air: its own hd-adb first - Homebrew adb 37.x connects but every shell/sync
-                // command fails with "error: closed" (user-verified 2026-12-03)
+                // BlueStacks Air: try its own hd-adb first (Homebrew adb 37.x connected but shell/install
+                // failed with "error: closed" on 2026-12-03; hd-adb not yet confirmed working either)
                 "/Applications/BlueStacks.app/Contents/MacOS/hd-adb",
                 "/opt/homebrew/bin/adb", "/usr/local/bin/adb",
                 @"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",

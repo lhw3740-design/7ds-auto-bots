@@ -32,9 +32,9 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 - **BlueStacks Air (Apple Silicon 맥)**. 설정에서 **디스플레이 = 세로 1080×1920**, **고급 → Android Debug Bridge 켜기**.
   봇 좌표가 전부 1080×1920 세로 기준이라 해상도가 다르면 안 맞는다.
 - `brew install mono android-platform-tools` → 봇 폴더에서 `./dev_serve.sh`(Mono `mcs`로 빌드 + 서버), `./start_bot.sh 20 0 1`, `./stop_bot.sh`.
-- **adb는 블루스택 에어에 들어 있는 `/Applications/BlueStacks.app/Contents/MacOS/hd-adb`를 쓴다.** Homebrew adb(37.x)는
-  connect는 되지만 shell·install이 모두 `error: closed`/`protocol fault`로 실패한다(2026-12-03 확인). 봇은 hd-adb를 먼저 찾는다.
-  두 adb는 같은 포트(5037)를 쓰므로 섞어 쓰지 말고, Homebrew adb 서버가 떠 있으면 `adb kill-server`로 내린다.
+- **adb 연결 문제 (2026-12-03, 미해결):** Homebrew adb(37.x)와 블루스택 에어 내장 `/Applications/BlueStacks.app/Contents/MacOS/hd-adb`
+  모두 `connect`·`devices`(device 상태)까지는 되지만 `shell`·`install`이 `error: closed`로 실패했다. 봇은 hd-adb를 먼저 찾도록 해 둠.
+  두 adb는 같은 포트(5037)를 쓰므로 섞어 쓰지 말 것. 해결되면 방법을 여기에 적는다.
 - 전투 입장 직후 게임이 "Google Play Services for AR" 설치 화면(플레이 스토어)으로 넘어가는 경우가 있다 → 봇은 이 화면을 감지하면
   뒤로가기(`input keyevent 4`)로 복귀해야 한다.
 - ADB 포트가 5555가 아니면 `export RB_SERIAL=127.0.0.1:<포트>`, adb 위치가 특이하면 `export RB_ADB=...`.
