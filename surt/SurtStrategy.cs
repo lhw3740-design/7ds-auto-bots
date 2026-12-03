@@ -101,12 +101,16 @@ namespace RatBot
             return n;
         }
 
+        // 이번 턴에 한 번이라도 자물쇠/잠금(X)으로 읽힌 칸. 마지막 칸을 채우면 칸 표시가 사라져 빈 칸처럼 보이므로 기억해 둔다
+        // (실전 2026-12-03 23:42:06·23:44:41: 턴이 끝났는데 빈 칸으로 보고 한 장 더 누름)
+        bool[] skipSlot = new bool[4];
+
         // actions번째(0부터) 사용 가능한 칸의 번호. 없으면 -1
-        static int SlotForAction(Scene sc, int k)
+        int SlotForAction(Scene sc, int k)
         {
             for (int i = 0; i < 4; i++)
             {
-                if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
+                if (skipSlot[i] || sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
                 if (k == 0) return i;
                 k--;
             }
@@ -130,7 +134,7 @@ namespace RatBot
             if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
-                turnDone = false; blockedSig = null; closePending = -1; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
+                turnDone = false; blockedSig = null; closePending = -1; skipSlot = new bool[4]; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
             }
             lastCall = now;
 
@@ -167,6 +171,7 @@ namespace RatBot
                 if ((now - lastTap).TotalSeconds < 2.0) { LastReason = "wait ability anim"; return null; }
                 otherPending = false;
             }
+            for (int i = 0; i < 4; i++) if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) skipSlot[i] = true;
             actions = Math.Max(actions, FilledPrefix(sc));
 
             SurtAct act = Choose(sc);
@@ -192,12 +197,12 @@ namespace RatBot
             }
             int s = SlotForAction(sc, actions);
             // 다 냈다고 셌는데 빈 칸이 4초 넘게 남아 있으면 칸 기준으로 다시 센다(세기 오류 복구)
-            if (s < 0 && (DateTime.UtcNow - lastTap).TotalSeconds > 4)
+            if (s < 0 && !turnDone && (DateTime.UtcNow - lastTap).TotalSeconds > 4)   // 턴을 다 채운 뒤에는 다시 세지 않음(23:40:50 적 턴 중 재입력)
             {
                 int k = 0;
                 for (int i = 0; i < 4; i++)
                 {
-                    if (sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
+                    if (skipSlot[i] || sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
                     if (sc.Slot[i] == SlotKind.Empty) { Log.W("surt: recount actions " + actions + " -> " + k); actions = k; turnDone = false; s = i; break; }
                     k++;
                 }
