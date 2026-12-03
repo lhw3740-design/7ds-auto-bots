@@ -1,0 +1,271 @@
+// SurtStrategy: 수르트 & 태초의 불꽃 전투 판단 (C# 5).
+// 덱(2026-12-03 사용자 파티): 조커 · 퀸 · 바이올렛 · 나시엔스.
+//   조커     1 "시프 미스치프" 단일 200% 반역(공격)        2 "에이하" 전체 180~270% 추격(공격, 삼지창 아이콘)
+//   퀸       1 "드리프트 블로우" 단일 200% 충돌(공격)      2 "철권 연격" 1성 자세 해제+단일(공격) / 2성부터 +기절(디버프 아이콘)
+//   바이올렛 1 "미드나이트 피루엣" 단일 200% 연무(공격)    2 "공간살법" 전체 감염 + 피해(디버프)
+//   나시엔스 1 "베노머스 댄스" 1성 단일 200%(공격) / 2성부터 자세 해제+기절(디버프)   2 "미스트 오브 리커버리" 전체 20% 회복+디버프 해제(회복)
+//   조커 어빌리티 "다운 샷": 적 전체 버프 해제 + 1턴 적 피해 30% 감소 + 약점 공격(스킬 사용 불가·차단 무시), 재사용 3턴.
+// 카드의 스킬 타입은 카드 오른쪽 위 아이콘으로 읽는다(별 수에 따라 바뀌는 타입도 아이콘이 따라 바뀜).
+//
+// 기믹 (frames/w_0203 게임 내 설명 + 사용자 확인):
+//   "스펠 오브 케나즈" — 스킬 슬롯 하나에 타입(공격/버프/디버프/회복/자세) 카드를 미리 놓는다.
+//   그 칸에 다른 타입의 스킬을 쓰면 불의 심판 + 무스펠의 화염 피해, 아군 버프·자세 해제, 폭발 부여.
+//   "필살기 스킬은 위 타입에 포함되지 않는다" → 지정 칸에는 같은 타입 카드, 없으면 필살기를 넣는다.
+//     (사용자가 3페이즈 자세 지정 칸에 필살기를 넣은 것을 근거로 함 — frames/w_0150~0154.
+//      필살기가 정말 벌칙을 피하는지는 아직 확인 전 → 로그로 검증할 것)
+//   이 덱엔 버프·자세 카드가 없다(사용자 확인) → 버프·자세 지정 칸은 필살기로만 맞출 수 있다 → 필살기 1장은 아껴 둔다.
+//   2페이즈 [웹]: 사용한 스킬 타입에 따라 수르트 강화, 필살기는 강화를 일으키지 않음 → 필살기 위주.
+//   2페이즈에도 주황 불꽃 카드가 칸에 놓인다(의미 미확인) → 그 칸엔 필살기 우선.
+//   왼쪽 룬 문양 버튼: 사용자도 기능을 모름, 활성 상태를 본 적 없음 → 활성으로 보이면 턴당 1번만 눌러 보고 로그를 남긴다.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+
+namespace RatBot
+{
+    // 탭 하나 또는 스와이프 하나(카드 이동). codex 루프가 스와이프를 지원하면 DecideAct를 쓰도록 요청해 둠.
+    public class SurtAct
+    {
+        public bool Swipe;
+        public int X, Y, X2, Y2;
+        public string Why;
+        public static SurtAct Tap(int x, int y, string why) { SurtAct a = new SurtAct(); a.X = x; a.Y = y; a.Why = why; return a; }
+        public override string ToString() { return (Swipe ? "swipe " + X + "," + Y + "->" + X2 + "," + Y2 : "tap " + X + "," + Y) + " : " + Why; }
+    }
+
+    public class SurtStrategy : ISurtStrategy
+    {
+        public bool TestMode;          // 오프라인 test: 시간 기반 대기 없이 바로 판단
+        public bool AllowSwipe;        // 루프가 스와이프(카드 이동)를 실행할 수 있으면 true
+        public string LastReason = "";
+
+        // 턴 단위 상태. 슬롯 칸만 보고는 "우리가 낸 카드"와 "케나즈 지정 카드"를 늘 구분할 수는 없어서
+        // (카드 이동의 파란 화살표, 날아가는 중인 카드 등) 이번 턴에 낸 행동 수를 직접 센다.
+        // 카드는 왼쪽부터 빈 칸에 들어가고 잠긴 칸은 건너뛴다고 가정(frames/w_0205: 4번 잠김, 1~3번 사용).
+        bool abilityUsed, runeTried;
+        int actions, tapFails;
+        DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
+        string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
+        bool cardPending, otherPending;
+
+        public Point? Decide(Scene sc)
+        {
+            SurtAct a = DecideAct(sc);
+            if (a == null) return null;
+            if (a.Swipe) { LastReason = "swipe unsupported: " + a.Why; return null; }
+            return new Point(a.X, a.Y);
+        }
+
+        static string Sig(Scene sc)
+        {
+            System.Text.StringBuilder b = new System.Text.StringBuilder();
+            foreach (SurtCard c in sc.Hand) b.Append(c == null ? "?" : c.ToString()).Append('|');
+            return b.ToString();
+        }
+
+        // 왼쪽부터 아이콘·필살기 테두리로 "확실히 찬" 칸 수
+        static int FilledPrefix(Scene sc)
+        {
+            int n = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (sc.Slot[i] == SlotKind.Lock) continue;
+                if (sc.Slot[i] == SlotKind.Filled) n++; else break;
+            }
+            return n;
+        }
+
+        // actions번째(0부터) 사용 가능한 칸의 번호. 없으면 -1
+        static int SlotForAction(Scene sc, int k)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                if (sc.Slot[i] == SlotKind.Lock) continue;
+                if (k == 0) return i;
+                k--;
+            }
+            return -1;
+        }
+
+        public SurtAct DecideAct(Scene sc)
+        {
+            DateTime now = DateTime.UtcNow;
+            // 새 턴: 우리 턴 화면 사이에 적 턴·연출(측정상 15~20초)이 끼면 10초 이상 Decide가 안 불린다. 오프라인 test는 프레임마다 새로 본다.
+            if (TestMode || (now - lastCall).TotalSeconds > 10)
+            {
+                abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
+            }
+            lastCall = now;
+
+            if (cardPending)
+            {
+                double dt = (now - lastTap).TotalSeconds;
+                if (Sig(sc) != sigAtTap || FilledPrefix(sc) > actions) { actions++; cardPending = false; tapFails = 0; }
+                else if (dt < 3.0) { LastReason = "wait card anim"; return null; }
+                else
+                {
+                    cardPending = false; tapFails++;
+                    Log.W("surt: card tap not registered (" + tapFails + ")");
+                    if (tapFails >= 3) { LastReason = "card taps keep failing - waiting"; return null; }
+                }
+            }
+            if (otherPending)
+            {
+                if ((now - lastTap).TotalSeconds < 2.0) { LastReason = "wait ability anim"; return null; }
+                otherPending = false;
+            }
+            actions = Math.Max(actions, FilledPrefix(sc));
+
+            SurtAct act = Choose(sc);
+            if (act != null)
+            {
+                lastTap = now;
+                LastReason = act.Why;
+                Log.W("surt " + sc.BattleString() + " act#" + actions + " => " + act);
+            }
+            return act;
+        }
+
+        SurtAct Choose(Scene sc)
+        {
+            int s = SlotForAction(sc, actions);
+            if (s < 0 || sc.Phase == 0) { LastReason = "turn full (" + actions + " actions)"; return null; }
+
+            // 1) 턴 시작에 조커 어빌리티(다운 샷): 적 버프 해제 + 피해 감소. 준비되면 매번 쓴다(라타토스크 오딘과 같은 방식).
+            if (actions == 0 && sc.AbilityReady && !abilityUsed)
+            {
+                abilityUsed = true; otherPending = true;
+                return SurtAct.Tap(SurtVision.AbilityX, SurtVision.AbilityY, "joker ability (down shot)");
+            }
+            // 2) 룬 문양 버튼: 활성으로 보이면 턴당 1번만 시도(기능 미확인, 로그로 확인)
+            if (sc.RuneReady && !runeTried)
+            {
+                runeTried = true; otherPending = true;
+                return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune button looks active (sat=" + sc.RuneSat + ") - experimental");
+            }
+
+            curSig = Sig(sc);
+            List<SurtCard> hand = new List<SurtCard>();
+            foreach (SurtCard c in sc.Hand) if (c != null && c.Real) hand.Add(c);
+            if (hand.Count == 0) { LastReason = "no readable card"; return null; }
+
+            // 지금 칸이 지정 칸인지: 아직 안 채운 칸(s 이후)에 보이는 색 카드는 지정 카드로 본다.
+            SlotKind kind = sc.Slot[s];
+            SkillType want = sc.SlotType[s];
+
+            if (sc.Phase == 2) return Phase2(sc, hand, s, kind);
+
+            // ---- 1·3페이즈: 케나즈 지정 칸 맞추기 ----
+            if (kind == SlotKind.Marker)
+            {
+                SurtCard m = Best(hand, want, null);
+                if (m != null) return CardTap(m, "slot" + (s + 1) + " kenaz " + want + " <- matching card");
+                SurtCard u = Best(hand, SkillType.Ult, null);
+                if (u != null) return CardTap(u, "slot" + (s + 1) + " kenaz " + want + " <- ult (not a skill type)");
+                SurtCard any = BestDamage(hand, null, false);
+                return CardTap(any, "slot" + (s + 1) + " kenaz " + want + " MISMATCH unavoidable (no " + want + "/ult)");
+            }
+
+            // 일반 칸: 이번 턴 뒤쪽 지정 칸에 쓸 카드를 먼저 떼어 둔다
+            HashSet<SurtCard> reserved = new HashSet<SurtCard>();
+            for (int j = s + 1; j < 4; j++)
+            {
+                if (sc.Slot[j] != SlotKind.Marker) continue;
+                SurtCard m = Best(hand, sc.SlotType[j], reserved);
+                if (m == null) m = Best(hand, SkillType.Ult, reserved);
+                if (m != null) reserved.Add(m);
+            }
+            // 버프·자세 지정은 필살기로만 맞출 수 있으니 필살기 1장은 남겨 둔다(지정 칸이 없는 턴에도)
+            int ults = 0;
+            foreach (SurtCard c in hand) if (c.Type == SkillType.Ult && !reserved.Contains(c)) ults++;
+            bool useUlt = ults >= 2;
+            SurtCard pick = BestDamage(hand, reserved, useUlt);
+            if (pick == null) pick = BestDamage(hand, null, true);
+            if (pick == null) { LastReason = "nothing to play"; return null; }
+            return CardTap(pick, "slot" + (s + 1) + " normal" + (reserved.Count > 0 ? " (reserved " + reserved.Count + " for kenaz)" : ""));
+        }
+
+        SurtAct Phase2(Scene sc, List<SurtCard> hand, int s, SlotKind kind)
+        {
+            // 필살기는 수르트 강화를 일으키지 않음 [웹] → 있으면 전부 필살기
+            SurtCard u = Best(hand, SkillType.Ult, null);
+            if (u != null) return CardTap(u, "P2 slot" + (s + 1) + (kind == SlotKind.Fire ? " fire" : "") + " <- ult");
+            // 일반 스킬 대신 카드 이동(타입 없음)으로 칸 채우기 — 루프가 스와이프를 지원할 때만
+            if (AllowSwipe)
+            {
+                SurtAct mv = MoveAct(sc);
+                if (mv != null) { cardPending = true; sigAtTap = curSig; return mv; }
+            }
+            // 어쩔 수 없이 일반 스킬: 빨리 3페이즈로 넘기도록 가장 센 카드
+            SurtCard p = BestDamage(hand, null, false);
+            if (p == null) return null;
+            return CardTap(p, "P2 slot" + (s + 1) + " normal skill (no ult" + (AllowSwipe ? "/move" : ", swipe unsupported") + ")");
+        }
+
+        // 카드 이동: 같은 스킬 2장이 나란히 붙도록 옮기면 랭크업도 된다. 우선 같은 타입·같은 별 카드끼리 붙이기.
+        SurtAct MoveAct(Scene sc)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                SurtCard a = sc.Hand[i];
+                if (a == null || !a.Real || a.Type == SkillType.Ult) continue;
+                for (int j = i + 2; j < 8; j++)
+                {
+                    SurtCard b = sc.Hand[j];
+                    if (b == null || !b.Real || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
+                    SurtAct m = new SurtAct();
+                    m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[i + 1]; m.Y2 = SurtVision.HandY;
+                    m.Why = "P2 move card " + j + "->" + (i + 1) + " (no skill type, maybe merge)";
+                    return m;
+                }
+            }
+            // 붙일 게 없으면 맨 오른쪽 카드를 한 칸 왼쪽으로
+            for (int j = 7; j >= 1; j--)
+            {
+                SurtCard b = sc.Hand[j];
+                if (b == null || !b.Real || b.Type == SkillType.Ult) continue;
+                SurtAct m = new SurtAct();
+                m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[j - 1]; m.Y2 = SurtVision.HandY;
+                m.Why = "P2 move card " + j + "->" + (j - 1);
+                return m;
+            }
+            return null;
+        }
+
+        SurtAct CardTap(SurtCard c, string why)
+        {
+            if (c == null) return null;
+            cardPending = true; sigAtTap = curSig;
+            return SurtAct.Tap(c.X, SurtVision.HandY, why + " [card" + c.Index + " " + c + "]");
+        }
+        string curSig;
+
+        // 지정 타입 중 별이 가장 높은 카드(어두운 카드 제외)
+        static SurtCard Best(List<SurtCard> hand, SkillType t, HashSet<SurtCard> skip)
+        {
+            SurtCard best = null;
+            foreach (SurtCard c in hand)
+            {
+                if (c.Type != t || c.Dim || (skip != null && skip.Contains(c))) continue;
+                if (best == null || c.Stars > best.Stars) best = c;
+            }
+            return best;
+        }
+
+        // 일반 칸용 점수: 필살기 > 디버프(바이올렛 전체 감염, 2성↑ 기절) > 공격 > 회복(채울 게 없을 때만)
+        static SurtCard BestDamage(List<SurtCard> hand, HashSet<SurtCard> skip, bool allowUlt)
+        {
+            SurtCard best = null; int bs = int.MinValue;
+            foreach (SurtCard c in hand)
+            {
+                if (skip != null && skip.Contains(c)) continue;
+                if (c.Type == SkillType.Ult && !allowUlt) continue;
+                int sco = c.Type == SkillType.Ult ? 100 : c.Type == SkillType.Debuff ? 60 + 10 * c.Stars
+                    : c.Type == SkillType.Attack ? 50 + 10 * c.Stars : c.Type == SkillType.Heal ? 10 : 0;
+                if (c.Dim) sco -= 80;
+                if (sco > bs) { bs = sco; best = c; }
+            }
+            return best;
+        }
+    }
+}
