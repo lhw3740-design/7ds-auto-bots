@@ -56,3 +56,5 @@ slot_closed_x.png | Battle | * | 1 | _,_,M:Attack,x | * | *
 phase3_red_skull.png | Battle | * | 3 | _,_,L,L | * | *
 w_1907_235736.png | Battle | * | 3 | _,_,L,L | * | *
 w_1928_235820.png | Battle | * | 3 | _,L,L,L | * | *
+reset_confirm_2.png | ResetConfirmation | * | * | * | * | *
+giveup_confirm.png | Unknown | * | * | * | * | *
