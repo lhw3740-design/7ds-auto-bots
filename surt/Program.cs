@@ -99,7 +99,7 @@ namespace RatBot
                 if (DateTime.UtcNow < checkArUntil && DateTime.UtcNow >= nextArCheck)
                 {
                     nextArCheck = DateTime.UtcNow.AddSeconds(2);
-                    if (A.DismissArInstaller()) { Thread.Sleep(1000); continue; }
+                    if (A.DismissArInstaller()) { run.Step(new Scene { Screen = Screen.ArInstall }); Thread.Sleep(1000); continue; }
                 }
                 Img frame = Grab();
                 if (frame != null && frame.W == Layout.Width && frame.H == Layout.Height)
@@ -109,6 +109,7 @@ namespace RatBot
                     lastScene = scene;
                     if (scene.Screen == Screen.ArInstall)
                     {
+                        run.Step(scene);
                         checkArUntil = DateTime.UtcNow.AddSeconds(5);
                         Thread.Sleep(1000);
                         continue;
@@ -117,6 +118,7 @@ namespace RatBot
                     Point? action = null;
                     if (scene.PowerSave)
                     {
+                        run.Step(new Scene { Screen = Screen.Unknown });
                         if (DateTime.UtcNow >= nextWake) action = new Point(540, 960);
                     }
                     else action = run.Step(scene);

@@ -1,3 +1,5 @@
+using System;
+
 namespace RatBot
 {
     // The fight reader owns the hand, phase and persistent floor context.
@@ -8,6 +10,23 @@ namespace RatBot
 
         readonly LoopPanels panels = LoopPanels.Load();
 
+        // w_0228: round reset icon and 초기화 glyphs, reduced to a 34 x 9 luminance grid.
+        static readonly double[] resetTemplate = Array.ConvertAll(Convert.FromBase64String(
+            "LUdnamtqamVBPUtKSUlGQkRCRENBQUNDQkNBRUY7LzVIUmFPMTEzMjAzWWJETk9PT09P" +
+            "T09PT09PT09PT09QVWFeQEowLThCQUI5MCw2UiozNDQ0NDQ0NDQ0NDQ0NDQ0NDMwL1NJ" +
+            "KT8yHh8eMUIsJzg4LjEyOjoyMTEyMjI5MzE3OzI6MC4oPTIvKEA8PyosNyUdTyMtSV9f" +
+            "Ry0vUV5NWjY1XGVHYC0pJx8+Gz4kJDM+GkEsH2gbJTxvbjslJCRcNV0wKl5ZR2k/JCMg" +
+            "PR49KSUtOhpAKFh6HC1YTUxYLClYVyZkMyteckVwNSYkSC47Hjk8PDlDMihNTCJIY3Fw" +
+            "Y0cvRSkobDdAXFxUeS0oJzInND4tJUErKyklPCsoKioqKioqKioqKj4vKioqKkEsKSVF"), n => (double)n);
+
+        static bool ResetButtonVisible(Img frame)
+        {
+            double[] patch = Program.Resample(frame, 448, 1811, 170, 54, 34, 9, true);
+            // NCC: both clear lists > .99, party < .04. A modal can leave the same
+            // shape behind it, dimmed to mean 17 instead of the normal 60–62.
+            return Program.Mean(patch) > 42 && Program.Ncc(patch, resetTemplate) > .90;
+        }
+
         public void AssumeFloor(int floor) { battle.AssumeFloor(floor); }
 
         public Scene Read(Img frame)
@@ -17,6 +36,8 @@ namespace RatBot
                 return scene;
 
             panels.Read(frame, scene);
+            if (scene.Screen == Screen.FloorList || scene.Screen == Screen.AllFloorsCleared)
+                scene.ResetAvailable = ResetButtonVisible(frame);
             if (scene.Screen == Screen.Defeat)
             {
                 // Pink "전투 패배 시 행동력(이)가 소비되지 않습니다" above the green button.

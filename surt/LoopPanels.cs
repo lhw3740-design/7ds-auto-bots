@@ -27,7 +27,7 @@ namespace RatBot
                 string row = line.Trim();
                 if (row.Length == 0 || row.StartsWith("#")) continue;
                 string[] p = row.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                if (p.Length != 8 || Array.IndexOf(new[] { "ResetButton", "ResetConfirmation",
+                if (p.Length != 8 || Array.IndexOf(new[] { "ResetConfirmation",
                     "FloorEntryNeedsPotion", "OwnedFreePotion", "StaminaFull" }, p[0]) < 0)
                     throw new InvalidDataException("invalid loop panel: " + row);
                 var region = new Rectangle(int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4]));
@@ -67,16 +67,12 @@ namespace RatBot
         {
             foreach (Panel p in panels)
             {
-                if (p.Kind == "ResetButton" && scene.Screen != Screen.FloorList &&
-                    scene.Screen != Screen.AllFloorsCleared) continue;
+                // Skip hashing a large parchment when its bright upper corner is absent.
+                if (p.Kind == "ResetConfirmation" && Program.MeanBright(frame, 210, 805, 240, 835) < 185) continue;
                 if (Digest(frame, p.Region) != p.Digest) continue;
-                if (p.Kind == "ResetButton") scene.ResetAvailable = true;
-                else
-                {
-                    scene.Screen = (Screen)Enum.Parse(typeof(Screen), p.Kind);
-                    scene.Why = p.Kind;
-                    scene.PanelButton = p.Button;
-                }
+                scene.Screen = (Screen)Enum.Parse(typeof(Screen), p.Kind);
+                scene.Why = p.Kind;
+                scene.PanelButton = p.Button;
                 return;
             }
         }

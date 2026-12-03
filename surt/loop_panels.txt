@@ -1,3 +1,3 @@
 # kind x y width height tapX tapY sha256-of-RGB-crop
-# w_0228_164451: bottom 초기화 button (the same location is 파티 편성 in w_0229).
-ResetButton 437 1794 209 90 540 1836 d8a7d44bed38d8828d8ff3115a580ce03231b710e86bd9b0127bc194c5a527c1
+# reset_confirm.png: full reset message and both buttons inside the static parchment.
+ResetConfirmation 185 798 710 360 715 1100 f4a6aa3e8688de386b91f4637459a450a68c5100e90406e992c01885df12dfdf

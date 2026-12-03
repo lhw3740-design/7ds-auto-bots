@@ -16,7 +16,10 @@ namespace RatBot
 
         static void Observe(SurtRun run, Screen screen, int floor, bool expectAction)
         {
-            Point? tap = run.Step(new Scene { Screen = screen, Floor = floor, ResetAvailable = floor > 1, PanelButton = new Point(540, 900) });
+            var scene = new Scene { Screen = screen, Floor = floor, ResetAvailable = floor > 1, PanelButton = new Point(540, 900) };
+            if (screen == Screen.FloorEntry)
+                Check(run.Step(scene, 0) == null, "wait for entry transition");
+            Point? tap = run.Step(scene, 2000);
             Check(tap.HasValue == expectAction, "unexpected action on " + screen + " floor " + floor);
         }
 

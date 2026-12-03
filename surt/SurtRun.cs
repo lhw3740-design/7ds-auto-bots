@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 
 namespace RatBot
@@ -12,6 +13,10 @@ namespace RatBot
         readonly ISurtStrategy strategy;
         int floor = 1, cleared, losses;
         bool won, potionUsed;
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        long entryFirstSeen = -1, entryLastSeen = -1, lastEntryTap;
+        int entryAttempts;
+        const int EntrySettleMs = 2000, EntryRetryMs = 5000, MaxEntryAttempts = 3;
         Screen lastTap = Screen.Unknown;
         public string StageName { get { return stage.ToString(); } }
         public string Finished { get; private set; }
@@ -31,7 +36,34 @@ namespace RatBot
 
         public Point? Step(Scene scene)
         {
+            return Step(scene, clock.ElapsedMilliseconds);
+        }
+
+        internal Point? Step(Scene scene, long now)
+        {
             Screen screen = scene.Screen;
+            if (screen != Screen.FloorEntry || scene.Floor != floor) entryFirstSeen = -1;
+            if (stage == Stage.Enter && entryAttempts > 0 &&
+                (screen == Screen.Battle || screen == Screen.ArInstall || screen == Screen.Info ||
+                 screen == Screen.Victory || screen == Screen.Defeat))
+                stage = Stage.Fight;
+            if (stage == Stage.Enter && screen == Screen.FloorEntry && scene.Floor == floor && Finished == null)
+            {
+                if (entryFirstSeen < 0 || now - entryLastSeen > EntryRetryMs) entryFirstSeen = now;
+                entryLastSeen = now;
+                if (now - entryFirstSeen < EntrySettleMs || (entryAttempts > 0 && now - lastEntryTap < EntryRetryMs))
+                    return null;
+                if (entryAttempts >= MaxEntryAttempts)
+                {
+                    Finished = "entry still visible after three start taps";
+                    return null;
+                }
+                entryAttempts++;
+                lastEntryTap = now;
+                lastTap = screen;
+                Log.W("floor " + floor + " start tap " + entryAttempts + "/" + MaxEntryAttempts);
+                return Layout.Enter;
+            }
             if (Finished != null || screen == Screen.Unknown) return null;
             if ((screen == Screen.ResetConfirmation || screen == Screen.OwnedFreePotion ||
                 screen == Screen.FloorEntryNeedsPotion || screen == Screen.StaminaFull) && !scene.PanelButton.HasValue)
@@ -45,17 +77,14 @@ namespace RatBot
             else if (stage == Stage.Select && screen == Screen.FloorList && scene.Floor == floor)
             {
                 potionUsed = false;
+                entryFirstSeen = -1;
+                entryAttempts = 0;
                 stage = Stage.Enter;
                 target = Layout.Floors[floor - 1];
             }
             else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.FloorEntryNeedsPotion &&
                      (scene.Floor == 0 || scene.Floor == floor) && !potionUsed)
                 target = scene.PanelButton.Value;
-            else if (stage == Stage.Enter && screen == Screen.FloorEntry && scene.Floor == floor)
-            {
-                stage = Stage.Fight;
-                target = Layout.Enter;
-            }
             else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.OwnedFreePotion && !potionUsed)
             {
                 potionUsed = true;
@@ -63,8 +92,6 @@ namespace RatBot
             }
             else if ((stage == Stage.Enter || stage == Stage.Fight) && screen == Screen.StaminaFull && potionUsed)
                 target = scene.PanelButton.Value;
-            else if (stage == Stage.Fight && screen == Screen.FloorEntry && potionUsed && scene.Floor == floor)
-                target = Layout.Enter;
             else if (stage == Stage.Fight && (screen == Screen.Victory || screen == Screen.Defeat))
             {
                 won = screen == Screen.Victory;

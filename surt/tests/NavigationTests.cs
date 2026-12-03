@@ -18,15 +18,39 @@ namespace RatBot
             Func<string, Scene> read = name => vision.Read(Img.Load(Path.Combine(frames, name)));
             var run = new SurtRun(1, 1, new SurtStrategy());
             Check(run.Step(read("floorlist_f1_ready.png")) == Layout.Floors[0], "F1 select");
-            Check(run.Step(read("floor_entry_f1.png")) == Layout.Enter, "F1 enter");
+            Scene entry = read("w_2881_005124.png");
+            Check(run.Step(entry, 0) == null, "wait for entry slide");
+            Check(run.Step(read("loop_20261204_005254_272_timeout.png"), 2000) == Layout.Enter, "F1 start");
+            Check(run.Step(entry, 6000) == null, "allow loading time");
+            Check(run.Step(entry, 7000) == Layout.Enter, "retry missed start");
             Check(run.Step(read("w_0035_163638.png")) == null, "no tap on AR");
+            Check(run.Step(entry, 15000) == null, "no retry after AR");
             Check(run.Step(read("w_0224_164331.png")) == null, "wait for chests");
             Check(run.Step(read("w_0225_164409.png")) == Layout.Result, "victory button");
             Check(run.Step(read("w_0225_164409.png")) == null, "duplicate victory");
             Scene reset = read("w_0228_164451.png");
-            Check(reset.ResetAvailable && run.Step(reset) == Layout.Reset, "verified reset button");
+            Check(reset.ResetAvailable, "reset without F2 arrow");
+            Scene afterClear = read("floorlist_after_clear_f2arrow.png");
+            Check(afterClear.ResetAvailable && afterClear.Floor == 2 && run.Step(afterClear) == Layout.Reset, "F2 arrow reset");
+            Check(read("loop_20261204_004951_358_timeout.png").ResetAvailable, "real reset timeout");
             Check(!read("w_0229_164519.png").ResetAvailable, "party button");
             Check(run.Step(new Scene { Screen = Screen.ResetConfirmation }) == null, "unverified confirmation");
+
+            Check(run.Step(read("giveup_confirm.png")) == null, "ignore give-up dialog");
+            Check(run.Step(read("reset_confirm.png")) == new Point(715, 1100), "reset confirmation");
+            Check(run.Step(read("reset_confirm.png")) == null, "single confirmation");
+            run.Step(read("floorlist_after_reset.png"));
+            Check(run.Finished == "complete", "verified F1 after reset");
+
+            run = new SurtRun(1, 1, new SurtStrategy());
+            run.Step(read("floorlist_after_reset.png"));
+            Check(run.Step(entry, 0) == null, "first entry frame");
+            run.Step(new Scene { Screen = Screen.Unknown }, 1000);
+            Check(run.Step(entry, 2000) == null, "interrupted transition");
+            Check(run.Step(entry, 4000) == Layout.Enter, "settled entry");
+            Check(run.Step(entry, 9000) == Layout.Enter, "retry once");
+            Check(run.Step(entry, 14000) == Layout.Enter, "retry twice");
+            Check(run.Step(entry, 19000) == null && run.Finished != null, "bounded start retries");
 
             // Synthetic static panel: changing one RGB channel (including a price or stock digit)
             // invalidates the entire reviewed region. Actual paid/free examples remain uncalibrated.
