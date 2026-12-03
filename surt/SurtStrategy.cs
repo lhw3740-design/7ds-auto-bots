@@ -121,8 +121,9 @@ namespace RatBot
             //  - 이번 턴에 칸을 다 채웠고(turnDone) 이제 칸이 비어 보임
             //  - 이미 낸 칸이 전부 빈 칸으로 보이고 마지막 탭 뒤 4초 이상(짧은 적 턴)
             bool newTurn = TestMode || (now - lastCall).TotalSeconds > 10
-                || (turnDone && FilledPrefix(sc) == 0 && SlotsLookFresh(sc, 4))
-                || (actions > 0 && !cardPending && SlotsLookFresh(sc, actions) && (now - lastTap).TotalSeconds > 4)
+                // ANALYSIS.md 제안1: 턴을 다 채운 뒤엔 공격 연출 중 칸이 비어 보여도 8초 전엔 새 턴으로 보지 않는다(21:11:38→40 재입력)
+                || (turnDone && FilledPrefix(sc) == 0 && SlotsLookFresh(sc, 4) && (now - lastTap).TotalSeconds > 8)
+                || (!turnDone && actions > 0 && !cardPending && SlotsLookFresh(sc, actions) && (now - lastTap).TotalSeconds > 4)
                 // 마지막 카드 탭이 확인되기 전에 턴이 끝나고 10초 안에 다음 턴이 열린 경우(리뷰 반영):
                 // 4초 넘게 지났는데 칸이 전부 비어 있으면 새 턴. 카드가 날아가는 중(4초 이내)엔 적용 안 함 → 중복 탭 없음.
                 || (cardPending && SlotsLookFresh(sc, 4) && (now - lastTap).TotalSeconds > 4);
@@ -281,6 +282,12 @@ namespace RatBot
                 if (m != null) return CardTap(m, "slot" + (s + 1) + " kenaz " + want + " <- matching card");
                 SurtCard u = Best(hand, SkillType.Ult, null);
                 if (u != null) return CardTap(u, "slot" + (s + 1) + " kenaz " + want + " <- ult (not a skill type)");
+                // ANALYSIS.md 제안4: 3페이즈에서 어차피 벌칙을 맞는 칸이면 공격 대신 회복(생존 우선)
+                if (sc.Phase == 3)
+                {
+                    SurtCard h = Best(hand, SkillType.Heal, null);
+                    if (h != null) return CardTap(h, "slot" + (s + 1) + " kenaz " + want + " MISMATCH unavoidable <- heal (P3 survive)");
+                }
                 SurtCard any = BestDamage(hand, null, false);
                 return CardTap(any, "slot" + (s + 1) + " kenaz " + want + " MISMATCH unavoidable (no " + want + "/ult)");
             }
@@ -297,7 +304,10 @@ namespace RatBot
             // 버프·자세 지정은 필살기로만 맞출 수 있으니 필살기 1장은 남겨 둔다(지정 칸이 없는 턴에도)
             int ults = 0;
             foreach (SurtCard c in hand) if (c.Type == SkillType.Ult && !reserved.Contains(c)) ults++;
-            bool useUlt = ults >= 2;
+            // ANALYSIS.md 제안2: 이번 턴 남은 열린 칸이 이 칸 하나뿐이면 필살기를 아끼지 않는다(21:00:42 필살기 보유 중 일반 공격)
+            int openLeft = 0;
+            for (int j = s; j < 4; j++) if (sc.Slot[j] != SlotKind.Lock) openLeft++;
+            bool useUlt = ults >= 2 || (openLeft == 1 && ults >= 1 && !sc.BossStance);
             SurtCard pick = BestDamage(hand, reserved, useUlt);
             if (pick == null) pick = BestDamage(hand, null, true);
             if (pick == null) { LastReason = "nothing to play"; return null; }
