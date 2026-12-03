@@ -46,7 +46,7 @@ namespace RatBot
         int actions, tapFails;
         DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
-        bool cardPending, otherPending, turnDone;
+        bool cardPending, otherPending, turnDone, stanceBroken, lastWasBreak;   // stanceBroken: 이번 턴에 자세 해제 카드를 냄
         string blockedSig;
 
         // 앞에서 n칸(잠긴 칸 제외)이 모두 "빈 칸"으로 보이면 true = 이번 턴에 아무것도 안 낸 모양.
@@ -118,7 +118,7 @@ namespace RatBot
             if (newTurn)
             {
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
-                turnDone = false; blockedSig = null;
+                turnDone = false; blockedSig = null; stanceBroken = false;
             }
             lastCall = now;
 
@@ -137,6 +137,7 @@ namespace RatBot
                 else
                 {
                     cardPending = false; tapFails++;
+                    if (lastWasBreak) stanceBroken = false;   // 해제 카드 탭이 안 먹혔으면 다시 시도하게
                     Log.W("surt: card tap not registered (" + tapFails + ")");
                     if (tapFails >= 3) { blockedSig = Sig(sc); LastReason = "card taps keep failing - blocked"; return null; }
                 }
@@ -164,7 +165,10 @@ namespace RatBot
             if (s < 0 || sc.Phase == 0) { turnDone = s < 0; LastReason = "turn full (" + actions + " actions)"; return null; }
 
             // 1) 턴 시작에 조커 어빌리티(다운 샷): 적 버프 해제 + 피해 감소. 준비되면 매번 쓴다(라타토스크 오딘과 같은 방식).
-            if (actions == 0 && sc.AbilityReady && !abilityUsed)
+            // [사용자 확인 2026-12-03] 보스가 자세(주황 반격 아이콘) 중이면 공격하면 반격당한다. 어빌리티도 공격으로 쳐서 반격 → 자세 중엔 안 쓴다.
+            // (어빌리티는 바로 발동하고 카드는 턴 끝에 발동하므로, 이번 턴에 자세 해제 카드를 냈어도 어빌리티는 여전히 반격당함)
+            if (actions == 0 && sc.AbilityReady && !abilityUsed && sc.BossStance) LastReason = "ability skipped: boss stance";
+            if (actions == 0 && sc.AbilityReady && !abilityUsed && !sc.BossStance)
             {
                 abilityUsed = true; otherPending = true;
                 return SurtAct.Tap(SurtVision.AbilityX, SurtVision.AbilityY, "joker ability (down shot)");
@@ -177,6 +181,7 @@ namespace RatBot
             }
 
             curSig = Sig(sc);
+            lastWasBreak = false;
             List<SurtCard> hand = new List<SurtCard>();
             foreach (SurtCard c in sc.Hand) if (c != null && c.Real) hand.Add(c);
             if (hand.Count == 0) { LastReason = "no readable card"; return null; }
@@ -184,6 +189,32 @@ namespace RatBot
             // 지금 칸이 지정 칸인지: 아직 안 채운 칸(s 이후)에 보이는 색 카드는 지정 카드로 본다.
             SlotKind kind = sc.Slot[s];
             SkillType want = sc.SlotType[s];
+
+            // ---- 보스 자세: 자세 해제 카드를 먼저(카드는 칸 순서대로 발동 → 앞 칸일수록 먼저 맞음) ----
+            bool stanceUp = sc.BossStance && !stanceBroken;
+            if (stanceUp)
+            {
+                SurtCard brk = null;
+                foreach (SurtCard c in hand) if (c.BreaksStance && !c.Dim && (brk == null || c.Stars > brk.Stars)) brk = c;
+                // 지정 칸이면 타입이 맞을 때만 해제 카드를 넣고, 아니면 지정 칸 규칙을 따른다(가정, QUESTIONS Q12)
+                if (brk != null && (kind != SlotKind.Marker || brk.Type == want))
+                {
+                    stanceBroken = true; lastWasBreak = true;
+                    return CardTap(brk, "slot" + (s + 1) + " BOSS STANCE <- stance break first (" + brk.Art + ")");
+                }
+                if (brk == null && kind != SlotKind.Marker)
+                {
+                    // 해제 카드가 없으면 공격하지 않는 카드로 칸을 채운다: 회복 → 카드 이동 → (없으면) 평소 규칙
+                    SurtCard heal = Best(hand, SkillType.Heal, null);
+                    if (heal != null) return CardTap(heal, "slot" + (s + 1) + " BOSS STANCE, no breaker <- heal (no attack)");
+                    if (AllowSwipe)
+                    {
+                        SurtAct mv = MoveAct(sc);
+                        if (mv != null) { cardPending = true; sigAtTap = curSig; mv.Why = "BOSS STANCE, no breaker <- " + mv.Why; return mv; }
+                    }
+                    LastReason = "boss stance, no breaker/heal/move -> attack anyway";
+                }
+            }
 
             if (sc.Phase == 2) return Phase2(sc, hand, s, kind);
 

@@ -4,6 +4,8 @@
 // Scene의 전투 필드는 이 파일의 partial Scene에 있다(Contracts.cs는 codex 담당이라 건드리지 않음).
 using System;
 using System.Text;
+using System.IO;
+using System.Collections.Generic;
 
 namespace RatBot
 {
@@ -26,6 +28,10 @@ namespace RatBot
         public SkillType Type;     // 오른쪽 위 원형 아이콘 색으로 판별
         public int Stars;          // 1..3 (필살기는 0)
         public bool Empty;
+        public string Art = "?";   // 카드 그림 템플릿 라벨(cards_surt.txt). QUEEN_S2, NAS_S1 등
+        public double ArtDist = 9;
+        // 자세 해제 카드 [스킬 정보 화면 확인]: 퀸 철권 연격(1성부터), 나시엔스 베노머스 댄스(2성부터)
+        public bool BreaksStance { get { return !Empty && Type != SkillType.Ult && (Art == "QUEEN_S2" || (Art == "NAS_S1" && Stars >= 2)); } }
         public bool Dim;           // 어두운 카드(사용 불가/봉인 추정)
         public bool Real { get { return !Empty && Type != SkillType.Unknown; } }
         public override string ToString()
@@ -33,7 +39,7 @@ namespace RatBot
             if (Empty) return "-";
             string t = Type == SkillType.Attack ? "A" : Type == SkillType.Debuff ? "D" : Type == SkillType.Heal ? "H"
                 : Type == SkillType.Buff ? "B" : Type == SkillType.Stance ? "S" : Type == SkillType.Ult ? "U" : "?";
-            return t + (Stars > 1 ? Stars.ToString() : "") + (Dim ? "(d)" : "");
+            return t + (Stars > 1 ? Stars.ToString() : "") + (BreaksStance ? "!" : "") + (Dim ? "(d)" : "");
         }
     }
 
@@ -44,6 +50,7 @@ namespace RatBot
         public SurtCard[] Hand = new SurtCard[8];
         public SlotKind[] Slot = new SlotKind[4];
         public SkillType[] SlotType = new SkillType[4];    // Marker 칸의 지정 타입
+        public bool BossStance;   // 보스 버프 줄에 주황 자세(반격) 아이콘 [사용자: 자세 중 공격·어빌리티는 반격당함]
         public bool AbilityReady;                           // 조커 어빌리티 "다운 샷"(총 아이콘) 빨갛게 빛남
         public bool RuneReady;                              // 왼쪽 룬 문양 버튼 활성(아직 활성 상태를 본 적 없음 → 추정)
         public int RuneSat, AbilityGlow;                    // 로그·보정용 원시값
@@ -70,7 +77,7 @@ namespace RatBot
             }
             sb.Append("] hand=[");
             for (int i = 0; i < 8; i++) { if (i > 0) sb.Append(","); sb.Append(Hand[i] == null ? "?" : Hand[i].ToString()); }
-            sb.Append("] ability=" + (AbilityReady ? "ready" : "cd") + "(" + AbilityGlow + ") rune=" + (RuneReady ? "ON" : "off") + "(" + RuneSat + ")");
+            sb.Append("] stance=" + (BossStance ? "YES" : "no") + " ability=" + (AbilityReady ? "ready" : "cd") + "(" + AbilityGlow + ") rune=" + (RuneReady ? "ON" : "off") + "(" + RuneSat + ")");
             return sb.ToString();
         }
     }
@@ -136,6 +143,7 @@ namespace RatBot
                 sc.SlotType[i] = t;
                 if (sc.Slot[i] != SlotKind.Unknown) visible++;
             }
+            sc.BossStance = BossStance(im);
             sc.AbilityGlow = AbilityGlow(im);
             sc.AbilityReady = sc.AbilityGlow > 1500;
             sc.RuneSat = RuneSaturation(im);
@@ -198,6 +206,64 @@ namespace RatBot
             return 4 - lit;
         }
 
+        // ---- 카드 그림 템플릿 (cards_surt.txt, ratatoskr cards.txt와 같은 방식: 평균 밝기로 나눈 L1 거리) ----
+        static List<string> artLab;
+        static List<double[]> artVec;
+        public static string DataDir;   // null이면 실행 파일 폴더 → 없으면 현재 폴더
+        static void LoadArt()
+        {
+            if (artLab != null) return;
+            artLab = new List<string>(); artVec = new List<double[]>();
+            string[] dirs = { DataDir, AppDomain.CurrentDomain.BaseDirectory, Directory.GetCurrentDirectory(), Path.Combine(Directory.GetCurrentDirectory(), "surt") };
+            foreach (string d in dirs)
+            {
+                if (d == null) continue;
+                string f = Path.Combine(d, "cards_surt.txt");
+                if (!File.Exists(f)) continue;
+                foreach (string line in File.ReadAllLines(f))
+                {
+                    if (line.StartsWith("#")) continue;
+                    string[] p = line.Trim().Split(' ');
+                    if (p.Length < 100) continue;
+                    double[] v = new double[p.Length - 1];
+                    for (int i = 1; i < p.Length; i++) v[i - 1] = double.Parse(p[i], System.Globalization.CultureInfo.InvariantCulture);
+                    artLab.Add(p[0]); artVec.Add(v);
+                }
+                break;
+            }
+        }
+        static double[] Resample12x18(Img im, int x0, int y0, int w, int h)
+        {
+            const int ow = 12, oh = 18;
+            double[] o = new double[ow * oh * 3];
+            for (int oy = 0; oy < oh; oy++)
+                for (int ox = 0; ox < ow; ox++)
+                {
+                    int sx0 = x0 + ox * w / ow, sx1 = x0 + (ox + 1) * w / ow, sy0 = y0 + oy * h / oh, sy1 = y0 + (oy + 1) * h / oh;
+                    double r = 0, g = 0, b = 0; int n = 0;
+                    for (int y = sy0; y < sy1; y++)
+                        for (int x = sx0; x < sx1; x++) { int rr, gg, bb; Px(im, x, y, out rr, out gg, out bb); r += rr; g += gg; b += bb; n++; }
+                    if (n == 0) n = 1;
+                    int k = (oy * ow + ox) * 3; o[k] = r / n; o[k + 1] = g / n; o[k + 2] = b / n;
+                }
+            return o;
+        }
+        static void MatchArt(Img im, SurtCard c)
+        {
+            LoadArt();
+            if (artVec.Count == 0) return;
+            double[] v = Resample12x18(im, c.X - 46, 1680, 92, 150);
+            double mv = 1; foreach (double d in v) mv += d / v.Length;
+            for (int i = 0; i < artVec.Count; i++)
+            {
+                double[] r = artVec[i]; double mr = 1; foreach (double d in r) mr += d / r.Length;
+                double s = 0; for (int j = 0; j < v.Length; j++) s += Math.Abs(v[j] / mv - r[j] / mr);
+                s /= v.Length;
+                if (s < c.ArtDist) { c.ArtDist = s; c.Art = artLab[i]; }
+            }
+            if (c.ArtDist > 0.25) c.Art = "?";   // 군집화 기준 0.18, 별 수에 따른 테두리 차이 여유
+        }
+
         static SurtCard ReadCard(Img im, int k)
         {
             SurtCard c = new SurtCard();
@@ -236,6 +302,7 @@ namespace RatBot
             if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; return c; }
             int st = Count(im, x - 60, 1845, x + 40, 1885, 1, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 100; });
             c.Stars = st < 170 ? 1 : st < 280 ? 2 : 3;
+            MatchArt(im, c);
             return c;
         }
 
@@ -293,6 +360,25 @@ namespace RatBot
                         }
                     if (mar >= 60 && wh >= 35) return true;
                 }
+            return false;
+        }
+
+        // 보스 버프 줄(y 40~80, 아이콘 x=190+50k, 폭 40)의 주황 자세 아이콘(흰 되돌이 화살표).
+        // 측정: 자세 아이콘 주황 158~174 / 흰색 54~57, 다른 아이콘 주황 0. w_0046의 보스 불꽃은 주황 139 / 흰색 0 → 흰색 조건으로 제외.
+        static bool BossStance(Img im)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                int x0 = 190 + 50 * i, o = 0, w = 0;
+                for (int y = 40; y < 80; y += 2)
+                    for (int x = x0; x < x0 + 40; x += 2)
+                    {
+                        int r, g, b; Px(im, x, y, out r, out g, out b);
+                        if (r > 215 && g > 120 && g < 190 && b < 70) o++;
+                        if (r > 235 && g > 225 && b > 215) w++;
+                    }
+                if (o >= 100 && w >= 30) return true;
+            }
             return false;
         }
 
