@@ -47,6 +47,8 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
   **봇 감지 방법:** 이 안내 창은 게임 프로세스 안의 액티비티 `com.netmarble.nanakr/com.google.ar.core.InstallActivity`다.
   `adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"`에 InstallActivity가 보이면 뒤로가기(`input keyevent 4`)로 닫는다
   (닫으면 게임 로그에 UnavailableUserDeclinedInstallationException이 찍히고 전투는 정상 진행). 게임 패키지: `com.netmarble.nanakr`.
+  버전 번호를 1·2000000000으로 바꾼 스텁도 모두 같은 이유로 막힘 → 설치로는 해결 불가 확정.
+  직접 플레이용 자동 닫기 스크립트: `tools/ar-dismiss.sh` (1초마다 확인).
 - ADB 포트가 5555가 아니면 `export RB_SERIAL=127.0.0.1:<포트>`, adb 위치가 특이하면 `export RB_ADB=...`.
 - 윈도우(BlueStacks 5)용 `.bat`도 그대로 남아 있다(`csc`로 빌드).
 - 맥에서 **처음 실행할 때는 반드시 `snap` 명령으로 화면을 떠서 인식부터 확인**한다. 카드·화면 판별 기준값(`cards.txt` 등)은
