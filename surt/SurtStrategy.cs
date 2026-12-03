@@ -49,6 +49,7 @@ namespace RatBot
         public bool TryRune = false;
         public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
         bool healedThisTurn, nasCombo;
+        DateTime turnSeen = DateTime.MinValue;
         static bool SaveNasUlt;
 
         // s 다음으로 열린(자물쇠·잠금 아닌) 칸. 콤보 2단계를 낼 칸이 남아 있는지 확인용
@@ -142,6 +143,7 @@ namespace RatBot
                 || (cardPending && SlotsLookFresh(sc, 4) && (now - lastTap).TotalSeconds > 4);
             if (newTurn)
             {
+                turnSeen = now;
                 abilityUsed = runeTried = false; actions = 0; tapFails = 0; cardPending = otherPending = false;
                 turnDone = false; blockedSig = null; closePending = -1; skipSlot = new bool[4]; nasCombo = false; stanceBroken = false; movedThisTurn = false; healedThisTurn = false;
             }
@@ -205,6 +207,9 @@ namespace RatBot
                 if (sig != stableSig) { stableSig = sig; stableSince = DateTime.UtcNow; }
                 if (TestMode || (DateTime.UtcNow - stableSince).TotalSeconds < 2) { LastReason = "wait hand dealt (" + HandCount(sc) + "/8)"; return null; }
             }
+            // 턴 시작 뒤 케나즈 지정 카드가 약 3초 늦게 놓인다(실전 12-04: 손패 00:59:23 → 지정 카드 00:59:25 → 정착 00:59:30).
+            // 그 전에 누르면 탭이 무시되고 지정 칸을 모른 채 카드를 고른다 → 턴 첫 행동 전에 4.5초 기다린다.
+            if (!TestMode && actions == 0 && (DateTime.UtcNow - turnSeen).TotalSeconds < 4.5) { LastReason = "wait kenaz marker"; return null; }
             int s = SlotForAction(sc, actions);
             // 다 냈다고 셌는데 빈 칸이 4초 넘게 남아 있으면 칸 기준으로 다시 센다(세기 오류 복구)
             if (s < 0 && !turnDone && (DateTime.UtcNow - lastTap).TotalSeconds > 4)   // 턴을 다 채운 뒤에는 다시 세지 않음(23:40:50 적 턴 중 재입력)
@@ -222,8 +227,9 @@ namespace RatBot
             // 1) 턴 시작에 조커 어빌리티(다운 샷): 적 버프 해제 + 피해 감소. 준비되면 매번 쓴다(라타토스크 오딘과 같은 방식).
             // [사용자 확인 2026-12-03] 보스가 자세(주황 반격 아이콘) 중이면 공격하면 반격당한다. 어빌리티도 공격으로 쳐서 반격 → 자세 중엔 안 쓴다.
             // (어빌리티는 바로 발동하고 카드는 턴 끝에 발동하므로, 이번 턴에 자세 해제 카드를 냈어도 어빌리티는 여전히 반격당함)
-            if (actions == 0 && sc.AbilityReady && !abilityUsed && sc.BossStance) LastReason = "ability skipped: boss stance";
-            if (actions == 0 && sc.AbilityReady && !abilityUsed && !sc.BossStance)
+            // 어빌리티는 턴 어느 시점이든 준비돼 보이면 쓴다(예전엔 첫 행동 전만 확인해 깜빡임에 놓침). 보스 자세 중엔 반격이라 안 씀(사용자 확인)
+            if (sc.AbilityReady && !abilityUsed && sc.BossStance) LastReason = "ability skipped: boss stance";
+            if (sc.AbilityReady && !abilityUsed && !sc.BossStance)
             {
                 abilityUsed = true; otherPending = true;
                 return SurtAct.Tap(SurtVision.AbilityX, SurtVision.AbilityY, "joker ability (down shot)");
@@ -336,6 +342,13 @@ namespace RatBot
                 if (m != null) return CardTap(m, "slot" + (s + 1) + " kenaz " + want + " <- matching card");
                 // [사용자 확인 2026-12-03] 필살기는 지정 칸 규칙을 "못 지킨" 것으로 판정된다 → 지정 칸에 필살기 금지.
                 // [사용자 확인] 칸을 누르면 X로 잠기고 아무것도 안 하고 넘길 수 있다 → 맞는 카드가 없으면 그 칸을 잠근다(벌칙 회피).
+                // [사용자 확인 2026-12-04] 자세 지정 칸은 넘기지 말고 공격 카드를 낸다
+                if (want == SkillType.Stance)
+                {
+                    SurtCard atk = Best(hand, SkillType.Attack, null);
+                    if (atk == null) atk = BestDamage(hand, null, false);
+                    if (atk != null) return CardTap(atk, "slot" + (s + 1) + " kenaz Stance (no stance cards) <- attack card (user rule)");
+                }
                 return CloseSlot(s, "slot" + (s + 1) + " kenaz " + want + " no matching card <- close slot (X)");
             }
 

@@ -149,7 +149,8 @@ namespace RatBot
             sc.BossStance = BossStance(im);
             sc.RedDebuff = Count(im, 140, 1130, 780, 1200, 2, delegate (int r, int g, int b) { return r > 200 && g < 60 && b < 60; });
             sc.AbilityGlow = AbilityGlow(im);
-            sc.AbilityReady = sc.AbilityGlow > 1500;
+            // 준비 상태의 붉은 빛이 깜빡여 1,100~2,500 사이를 오감(실전 12-04 로그). 재사용 대기 중은 0~450 → 기준 700
+            sc.AbilityReady = sc.AbilityGlow > 700;
             sc.RuneSat = RuneSaturation(im);
             // 회색 상태 채도 ~10~20(측정). 활성 상태는 아직 못 봤다 → 채도가 크게 오르면 활성으로 추정.
             sc.RuneReady = sc.RuneSat > 45;
