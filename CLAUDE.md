@@ -38,6 +38,10 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 - 전투 입장 직후 게임이 "Google Play Services for AR" 설치 화면(플레이 스토어)으로 넘어가는 경우가 있다 → 봇은 이 화면을 감지하면
   뒤로가기(`input keyevent 4`)로 복귀해야 한다.
   공식 ARCore 1.57.0 APK를 직접 설치하려 했지만 `INSTALL_FAILED_INVALID_APK: Failed to prepare for install`로 실패(블루스택 에어가 막는 것으로 보임).
+  1.44.0도 설치 안 됨(앱 목록에 없음). 게임 카메라 권한은 원래 꺼져 있어 무관.
+  2026-12-03 사용자가 플레이 스토어를 끔(`hd-adb shell pm disable-user --user 0 com.android.vending`, 되돌리기: `pm enable com.android.vending`)
+  → 플레이 스토어로 넘어가지는 않지만 전투 입장 때 게임 안에 **작은 AR 설치 안내 창**이 뜬다. 봇은 이 창을 감지해 닫아야 한다(취소/뒤로가기).
+  플레이 스토어가 꺼져 있는 동안 게임 업데이트·결제 불가 → 업데이트 때 다시 켤 것.
 - ADB 포트가 5555가 아니면 `export RB_SERIAL=127.0.0.1:<포트>`, adb 위치가 특이하면 `export RB_ADB=...`.
 - 윈도우(BlueStacks 5)용 `.bat`도 그대로 남아 있다(`csc`로 빌드).
 - 맥에서 **처음 실행할 때는 반드시 `snap` 명령으로 화면을 떠서 인식부터 확인**한다. 카드·화면 판별 기준값(`cards.txt` 등)은
