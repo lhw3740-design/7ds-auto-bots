@@ -32,6 +32,7 @@ namespace RatBot
         public double ArtDist = 9;
         // 자세 해제 카드 [스킬 정보 화면 확인]: 퀸 철권 연격(1성부터), 나시엔스 베노머스 댄스(2성부터)
         public bool BreaksStance { get { return !Empty && Type != SkillType.Ult && (Art == "QUEEN_S2" || (Art == "NAS_S1" && Stars >= 2)); } }
+        public bool Sealed;        // 봉인(검게 잠김) 카드
         public bool Dim;           // 어두운 카드(사용 불가/봉인 추정)
         public bool Real { get { return !Empty && Type != SkillType.Unknown; } }
         public override string ToString()
@@ -310,6 +311,10 @@ namespace RatBot
             else if (blue > 40) c.Type = SkillType.Buff;      // 이 덱엔 없음(색 추정)
             else if (gold > 60 && ring > 20) c.Type = SkillType.Stance;  // 이 덱엔 없음(색 추정)
             else c.Type = SkillType.Unknown;
+            // 봉인된 카드(실전 12-04 02:16, frames/all_sealed_but_heal.png): 카드가 어둡고(br 40~78) 타입 아이콘이 회색(색 0, ring ≤17).
+            // 사용 불가로 표시하되 카드 칸은 차 있는 것으로 센다(타입 미상이라 전투 화면 판정에서 빠지던 문제).
+            // 회색 아이콘 테두리 ring 5~17, 연출 중 어두운 카드(w_0198)는 0
+            if (c.Type == SkillType.Unknown && lav < 100 && ring >= 4 && ring < 40 && br < 90) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; MatchArt(im, c); return c; }
             int st = Count(im, x - 60, 1845, x + 40, 1885, 1, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 100; });
             c.Stars = st < 170 ? 1 : st < 280 ? 2 : 3;
@@ -350,8 +355,11 @@ namespace RatBot
             if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
             if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
             if (dark > tot * 0.6) return SlotKind.Empty;
+            // "스킬을 이동, 등록, 사용하거나 슬롯을 닫아 주세요." 안내 글자가 빈 칸 위에 겹친 경우(실전 2번 칸: dk974 go128)
+            if (dark > tot * 0.4 && blue < 50 && green < 50 && purple < 50 && gold < 200 && darkRed < 100 && orange < 150 && lockOr < 200) return SlotKind.Empty;
             if (icon || lavender) return SlotKind.Filled;
-            if (lockOr > 300 && gold > 100 && darkRed > 200) return SlotKind.Fire;   // 빛나는 금색 자세 지정 칸은 dr≈0
+            // 불꽃 칸: 어두운 빨강이 적게 잡히는 경우도 있음(실전 frames/all_sealed_but_heal.png 3번 칸: lock534 dr111 go512 or401 → 자세 지정으로 오판)
+            if (lockOr > 300 && gold > 100 && (darkRed > 200 || (orange > 300 && darkRed > 80 && gold < 800))) return SlotKind.Fire;   // 자세 지정 칸: go1416 dr0   // 빛나는 금색 자세 지정 칸은 dr≈0
             // 지정 칸(케나즈) 후보: 단색 계열이 넓게 차지. 카드 이동(파란 화살표)·애니메이션 중 카드도 여기 걸릴 수 있어
             // 전략 쪽에서 "이번 턴에 이미 채운 칸 수"와 함께 해석한다.
             if (blue > tot * 0.3) { t = SkillType.Buff; return SlotKind.Marker; }

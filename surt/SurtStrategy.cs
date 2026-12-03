@@ -251,6 +251,25 @@ namespace RatBot
             foreach (SurtCard c in sc.Hand) if (c != null && c.Real) hand.Add(c);
             if (hand.Count == 0) { LastReason = "no readable card"; return null; }
 
+            // [사용자 확인 2026-12-04] 회복 외 스킬이 전부 검게 봉인되는 경우: 회복도 쓰지 말고
+            // 카드를 옆으로 옮겨 패를 정리하거나 칸을 잠가서 턴을 넘긴다.
+            int usable = 0, sealed_ = 0;
+            foreach (SurtCard c in hand) { if (c.Sealed) sealed_++; else if (c.Type != SkillType.Heal && !c.Dim) usable++; }
+            if (sealed_ > 0 && usable == 0)
+            {
+                if (AllowSwipe && !movedThisTurn)
+                {
+                    SurtAct mv = MoveAct(sc, true);
+                    if (mv != null)
+                    {
+                        movedThisTurn = true;
+                        cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = true;
+                        mv.Why = "ALL SEALED (" + sealed_ + ") <- " + mv.Why; return mv;
+                    }
+                }
+                return CloseSlot(s, "slot" + (s + 1) + " ALL SEALED except heal <- close slot (X), pass turn");
+            }
+
             // 지금 칸이 지정 칸인지: 아직 안 채운 칸(s 이후)에 보이는 색 카드는 지정 카드로 본다.
             SlotKind kind = sc.Slot[s];
             SkillType want = sc.SlotType[s];
@@ -343,11 +362,12 @@ namespace RatBot
                 // [사용자 확인 2026-12-03] 필살기는 지정 칸 규칙을 "못 지킨" 것으로 판정된다 → 지정 칸에 필살기 금지.
                 // [사용자 확인] 칸을 누르면 X로 잠기고 아무것도 안 하고 넘길 수 있다 → 맞는 카드가 없으면 그 칸을 잠근다(벌칙 회피).
                 // [사용자 확인 2026-12-04] 자세 지정 칸은 넘기지 말고 공격 카드를 낸다
-                if (want == SkillType.Stance)
+                // [사용자 확인 2026-12-04] 버프(파란색) 지정 칸도 이 덱엔 카드가 없으니 공격 카드를 낸다
+                if (want == SkillType.Stance || want == SkillType.Buff)
                 {
                     SurtCard atk = Best(hand, SkillType.Attack, null);
                     if (atk == null) atk = BestDamage(hand, null, false);
-                    if (atk != null) return CardTap(atk, "slot" + (s + 1) + " kenaz Stance (no stance cards) <- attack card (user rule)");
+                    if (atk != null) return CardTap(atk, "slot" + (s + 1) + " kenaz " + want + " (no such cards) <- attack card (user rule)");
                 }
                 return CloseSlot(s, "slot" + (s + 1) + " kenaz " + want + " no matching card <- close slot (X)");
             }
@@ -396,16 +416,17 @@ namespace RatBot
         }
 
         // 카드 이동: 같은 스킬 2장이 나란히 붙도록 옮기면 랭크업도 된다. 우선 같은 타입·같은 별 카드끼리 붙이기.
-        SurtAct MoveAct(Scene sc)
+        SurtAct MoveAct(Scene sc) { return MoveAct(sc, false); }
+        SurtAct MoveAct(Scene sc, bool allowSealed)
         {
             for (int i = 0; i < 8; i++)
             {
                 SurtCard a = sc.Hand[i];
-                if (a == null || !a.Real || a.Type == SkillType.Ult || a.Dim) continue;
+                if (a == null || !a.Real || a.Type == SkillType.Ult || (a.Dim && !(allowSealed && a.Sealed))) continue;
                 for (int j = i + 2; j < 8; j++)
                 {
                     SurtCard b = sc.Hand[j];
-                    if (b == null || !b.Real || b.Dim || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
+                    if (b == null || !b.Real || (b.Dim && !(allowSealed && b.Sealed)) || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
                     if (a.Art == "?" || a.Art != b.Art) continue;   // 같은 스킬(같은 그림)끼리만 합쳐진다
                     SurtAct m = new SurtAct();
                     m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[i + 1]; m.Y2 = SurtVision.HandY;
@@ -417,7 +438,7 @@ namespace RatBot
             for (int j = 7; j >= 1; j--)
             {
                 SurtCard b = sc.Hand[j];
-                if (b == null || !b.Real || b.Type == SkillType.Ult || b.Dim) continue;
+                if (b == null || !b.Real || b.Type == SkillType.Ult || (b.Dim && !(allowSealed && b.Sealed))) continue;
                 SurtAct m = new SurtAct();
                 m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[j - 1]; m.Y2 = SurtVision.HandY;
                 m.Why = "P2 move card " + j + "->" + (j - 1);
