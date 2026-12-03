@@ -42,6 +42,11 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
   2026-12-03 사용자가 플레이 스토어를 끔(`hd-adb shell pm disable-user --user 0 com.android.vending`, 되돌리기: `pm enable com.android.vending`)
   → 플레이 스토어로 넘어가지는 않지만 전투 입장 때 게임 안에 **작은 AR 설치 안내 창**이 뜬다. 봇은 이 창을 감지해 닫아야 한다(취소/뒤로가기).
   플레이 스토어가 꺼져 있는 동안 게임 업데이트·결제 불가 → 업데이트 때 다시 켤 것.
+  설치 실패 원인(logcat): `PackageManager: The package [ com.google.ar.core v... ] ... has not been validated for this platform`
+  → 블루스택 에어가 com.google.ar.core 이름을 막음(다른 이름의 빈 APK는 정상 설치됨, 안드로이드 13). 가짜 스텁(`tools/arcore-stub/`)도 같은 이유로 막힘.
+  **봇 감지 방법:** 이 안내 창은 게임 프로세스 안의 액티비티 `com.netmarble.nanakr/com.google.ar.core.InstallActivity`다.
+  `adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"`에 InstallActivity가 보이면 뒤로가기(`input keyevent 4`)로 닫는다
+  (닫으면 게임 로그에 UnavailableUserDeclinedInstallationException이 찍히고 전투는 정상 진행). 게임 패키지: `com.netmarble.nanakr`.
 - ADB 포트가 5555가 아니면 `export RB_SERIAL=127.0.0.1:<포트>`, adb 위치가 특이하면 `export RB_ADB=...`.
 - 윈도우(BlueStacks 5)용 `.bat`도 그대로 남아 있다(`csc`로 빌드).
 - 맥에서 **처음 실행할 때는 반드시 `snap` 명령으로 화면을 떠서 인식부터 확인**한다. 카드·화면 판별 기준값(`cards.txt` 등)은
