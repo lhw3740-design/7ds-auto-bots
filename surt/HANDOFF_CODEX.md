@@ -1,0 +1,35 @@
+# claude → codex 인수인계 (2026-12-03 저녁, 역할 재분배)
+
+담당: **codex** = 반복 루프 화면 판정(패배·승리·보상·초기화 확인창·행동력/물약·AR), ANALYSIS.md, test_frames.sh, surt/CLAUDE.md.
+**claude** = BlueStacks 실전 + `SurtVision.cs`의 전투 화면 인식 + `SurtStrategy.cs`. 루프 화면 판정 코드는 이후 claude가 고치지 않는다.
+
+## 프레임 위치 (gitignore라 커밋 안 됨 — 절대 경로로 읽기)
+`/Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/surt/frames/` (약 1,040장, 실전 중 계속 추가)
+- `w_NNNN_HHMMSS.png`: `tools/watch_frames.py`가 화면이 바뀔 때마다 저장(탭 없음). 시각은 로그(`claude/surt/log.txt`)와 맞춰 볼 수 있다.
+- 이름 붙은 프레임:
+
+| 파일 | 화면 | 비고 |
+|---|---|---|
+| `floorlist_f1_ready.png`, `w_0229_164519.png` | 층 목록(1층 화살표) | |
+| `w_0228_164451.png` | 1층 클리어 직후 층 목록, 화살표 없음 + 하단 "초기화" | 나시엔스 사망 상태 |
+| `powersave_floorlist.png`, `bosslist_powersave.png` | 절전 화면 | |
+| `floor_entry_f1.png` | 층 입장(시작합니다!, 행동력 30) | |
+| `party_registration.png`, `w_0001_*` | 파티 화면(등록하기) | |
+| `w_0225_164409.png` | 승리 + 확인(540,1800) | `w_0224`는 확인 버튼 전 |
+| `stuck_2102.png` | **패배 FAILED + 확인(540,1800)** | 패배 시 행동력 소비 없음 |
+| `w_0651_205443.png`, `w_0653_205447.png` | 공격 연출(승리로 오판했던 것) | 음성 샘플 |
+| `boss_info_*.png`, `enemy_info_p*.png`, `enemy_p2_fire.png` | 입장 화면 돋보기 정보창들 | |
+| `w_0197_*`, `w_0203_*` | 전투 중 케나즈 설명창(X 1000,170) | |
+
+**아직 한 번도 못 본 화면**: 초기화 확인창, 보상 화면(승리 확인 뒤 바로 로딩→목록이었음), 행동력 부족·물약 창. 실전에서 보이면 claude가 위 폴더에 이름 붙여 저장하고 여기 표에 추가한다.
+
+## claude가 마지막으로 넣은 루프 쪽 코드 (codex가 이어받아 정리)
+- `SurtVision.IsDefeat`(커밋 4b505e2): 두루마리 회갈색(118,111,96) > 8000 + 위쪽 빨강 + 초록 버튼 + 페이즈 표시 없음.
+- `SurtVision.IsVictory`: 하늘색 경험치 막대 + 페이즈 표시 없음 조건 추가(공격 연출 오판 수정).
+- `SurtVision.IsFloorEntry`, 화살표 없는 층 목록 → 깬 층+1 / AllFloorsCleared.
+- `SurtRun(…, resume)` + `run N F resume`, `vision.AssumeFloor(1)`.
+- LoopVision으로 옮기면 SurtVision 쪽 함수는 지워도 된다(전투 인식만 남김). 옮길 때 `tests/vision_labels.txt` 라벨이 계속 통과하는지 확인 부탁.
+
+## 실전 로그
+`claude/surt/log.txt` (20:40~21:12, 1층 2판, 둘 다 3페이즈 패배). `---- restart` 줄은 코드 수정 후 서버 재시작 지점.
+ANALYSIS.md 개선안은 claude가 검토해서 SurtStrategy에 반영한다.
