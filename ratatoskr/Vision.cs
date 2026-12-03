@@ -60,8 +60,6 @@ namespace RatBot
         public static string ZoneName(int z) { return z == 0 ? "L" : z == 1 ? "C" : z == 2 ? "R" : "?"; }
     }
 
-    public delegate bool PixF(int r, int g, int b);
-
     public partial class Program
     {
         static readonly int[] HandX = { 140, 272, 391, 510, 629, 748, 867, 986 };
@@ -70,105 +68,11 @@ namespace RatBot
         static readonly int[][] ZoneRange = { new int[] { 170, 350 }, new int[] { 370, 550 }, new int[] { 570, 760 } };
         const int BossTapY = 760, StumpTapY = 790;
 
-        static List<string> refLab = new List<string>();
-        static List<double[]> refVec = new List<double[]>();
-        static double[] slotT;
-
-        static void LoadData()
-        {
-            if (refLab.Count > 0) return;
-            foreach (string line in File.ReadAllLines(Path.Combine(Dir, "cards.txt")))
-            {
-                string[] p = line.Trim().Split(' ');
-                if (p.Length < 10) continue;
-                double[] v = new double[p.Length - 1];
-                for (int i = 1; i < p.Length; i++) v[i - 1] = double.Parse(p[i]);
-                refLab.Add(p[0]); refVec.Add(v);
-            }
-            string[] s = File.ReadAllText(Path.Combine(Dir, "slot.txt")).Trim().Split(' ');
-            slotT = new double[s.Length];
-            for (int i = 0; i < s.Length; i++) slotT[i] = double.Parse(s[i]);
-            Log.W("data loaded: refs=" + refLab.Count + " slotT=" + slotT.Length);
-        }
-
-        static double[] Resample(Img im, int x0, int y0, int w, int h, int ow, int oh, bool gray)
-        {
-            int ch = gray ? 1 : 3;
-            double[] o = new double[ow * oh * ch];
-            for (int oy = 0; oy < oh; oy++)
-                for (int ox = 0; ox < ow; ox++)
-                {
-                    int sx0 = x0 + ox * w / ow, sx1 = x0 + (ox + 1) * w / ow;
-                    int sy0 = y0 + oy * h / oh, sy1 = y0 + (oy + 1) * h / oh;
-                    double r = 0, g = 0, b = 0; int n = 0;
-                    for (int y = sy0; y < sy1; y++)
-                        for (int x = sx0; x < sx1; x++)
-                        {
-                            int i = (y * im.W + x) * 4;
-                            r += im.D[i]; g += im.D[i + 1]; b += im.D[i + 2]; n++;
-                        }
-                    if (n == 0) n = 1;
-                    int k = (oy * ow + ox) * ch;
-                    if (gray) o[k] = (r + g + b) / (3.0 * n);
-                    else { o[k] = r / n; o[k + 1] = g / n; o[k + 2] = b / n; }
-                }
-            return o;
-        }
-
-        static double Ncc(double[] a, double[] b)
-        {
-            double ma = 0, mb = 0;
-            for (int i = 0; i < a.Length; i++) { ma += a[i]; mb += b[i]; }
-            ma /= a.Length; mb /= b.Length;
-            double s = 0, sa = 0, sb = 0;
-            for (int i = 0; i < a.Length; i++) { double x = a[i] - ma, y = b[i] - mb; s += x * y; sa += x * x; sb += y * y; }
-            return s / Math.Sqrt(sa * sb + 1e-9);
-        }
-
-        static double Mean(double[] a) { double s = 0; foreach (double v in a) s += v; return s / a.Length; }
-
-        static int CountPix(Img im, int x0, int y0, int x1, int y1, PixF f)
-        {
-            int n = 0;
-            for (int y = y0; y < y1; y++)
-                for (int x = x0; x < x1; x++)
-                {
-                    int i = (y * im.W + x) * 4;
-                    if (f(im.D[i], im.D[i + 1], im.D[i + 2])) n++;
-                }
-            return n;
-        }
-
-        static double MeanBright(Img im, int x0, int y0, int x1, int y1)
-        {
-            double s = 0; int n = 0;
-            for (int y = y0; y < y1; y += 2)
-                for (int x = x0; x < x1; x += 2)
-                {
-                    int i = (y * im.W + x) * 4; s += im.D[i] + im.D[i + 1] + im.D[i + 2]; n++;
-                }
-            return s / (3.0 * Math.Max(1, n));
-        }
-
         static Scene See(Img im)
         {
             LoadData();
             Scene sc = new Scene();
-            List<double[]> found = new List<double[]>();
-            for (int x = 240; x <= 860; x += 4)
-            {
-                double[] p = Resample(im, x - 44, 1395, 88, 165, 22, 41, true);
-                double s = Ncc(p, slotT);
-                if (s >= 0.7) found.Add(new double[] { s, x });
-            }
-            found.Sort(delegate (double[] a, double[] b) { return b[0].CompareTo(a[0]); });
-            foreach (double[] f in found)
-            {
-                bool far = true;
-                foreach (int px in sc.SlotX) if (Math.Abs(px - (int)f[1]) < 80) far = false;
-                if (far) sc.SlotX.Add((int)f[1]);
-            }
-            sc.SlotX.Sort();
+            sc.SlotX = ReadSlotPositions(im, slotT);
             sc.Slots = sc.SlotX.Count;
             if (sc.Slots == 0)
             {
@@ -303,16 +207,8 @@ namespace RatBot
             c.Bright = Mean(v);
             int purple = CountPix(im, x - 58, 1660, x + 58, 1890, delegate (int r, int g, int b) { return b > r + 25 && b > 140; });
             c.Ult = purple > 0.04 * 116 * 230;
-            double mv = c.Bright + 1;
-            double bestD = 1e9; string bestL = "UNK";
-            for (int i = 0; i < refVec.Count; i++)
-            {
-                double[] r = refVec[i];
-                double mr = Mean(r) + 1, d = 0;
-                for (int j = 0; j < v.Length; j++) d += Math.Abs(v[j] / mv - r[j] / mr);
-                d /= v.Length;
-                if (d < bestD) { bestD = d; bestL = refLab[i]; }
-            }
+            double bestD;
+            string bestL = MatchCardTemplate(v, c.Bright, out bestD);
             c.Dist = bestD;
             c.Dark = c.Bright < 85;
             if (c.Ult)
@@ -371,29 +267,6 @@ namespace RatBot
             return 0;
         }
 
-        // hero/boss info popup (opened by a stray tap on a unit): dark stat bar with white numbers
-        // at y680-790 plus red/blue buff rows below. Closed by tapping the sky at the top.
-        static bool IsInfoPopup(Img im)
-        {
-            int w = 0, d = 0, t = 0;
-            for (int y = 680; y < 790; y += 3)
-                for (int x = 60; x < 1030; x += 3)
-                {
-                    int o = (y * im.W + x) * 4; int r = im.D[o], g = im.D[o + 1], b = im.D[o + 2]; t++;
-                    if (r > 235 && g > 235 && b > 235) w++;
-                    if (r + g + b < 200) d++;
-                }
-            if (d < 0.6 * t || w < 0.012 * t) return false;
-            int n = 0, t2 = 0;
-            for (int y = 820; y < 1540; y += 6)
-                for (int x = 150; x < 900; x += 6)
-                {
-                    int o = (y * im.W + x) * 4; int r = im.D[o], g = im.D[o + 1], b = im.D[o + 2]; t2++;
-                    if ((r > 110 && r < 180 && g < 60 && b < 55 && r > g + 70) || (b > 150 && g > 120 && r < 90 && b > g + 10 && b - r > 90)) n++;
-                }
-            return n > 0.08 * t2;
-        }
-
         static bool IsFloorList(Img im)
         {
             LoadExtra();
@@ -409,19 +282,6 @@ namespace RatBot
             return 1 - Ncc(p, phaseRef);
         }
         static void PhaseSetRef(Img im) { phaseRef = Resample(im, 40, 180, 150, 48, 50, 16, true); }
-
-        static string ScreenName(Img im)
-        {
-            int red = CountPix(im, 100, 150, 980, 600, delegate (int r, int g, int b) { return r > 170 && g < 80 && b < 80; });
-            int green = CountPix(im, 380, 1760, 700, 1850, delegate (int r, int g, int b) { return g > 160 && r < 140 && b < 170 && g > r + 40; });
-            int teal = CountPix(im, 380, 1780, 700, 1870, delegate (int r, int g, int b) { return g > 170 && b > 160 && r < 120; });
-            double all = MeanBright(im, 0, 0, 1080, 1920);
-            if (red > 25000 && green > 3000) return "FAILED";
-            if (teal > 6000) return "PARTY";
-            if (green > 3000) return "OKBTN";
-            if (all < 45) return "DARK";
-            return "OTHER r" + red + " g" + green + " t" + teal + " b" + (int)all;
-        }
 
         static string DescribeFrame(Img im)
         {

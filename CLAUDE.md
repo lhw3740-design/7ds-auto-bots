@@ -8,16 +8,14 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 | 폴더 | 내용 | 상태 |
 |---|---|---|
 | `ratatoskr/` | 라타토스크 1~3층 루프 봇 (C#) — 상세는 `ratatoskr/CLAUDE.md` | 동작함. 3층 성공률 개선 중 |
-| `surt/` | 수르트 & 원초의 불 1층 반복 봇 | **다음 작업** (아직 없음) |
+| `surt/` | 수르트 & 원초의 불 1층 반복 봇 | 반복 루프 구현. 화면 인식·전략·좌표는 스텁 |
 | `docs/bosses.md` | 모든 보스 기믹·공략 정리 ([사용자 확인] / [웹] 구분) | |
 
 앞으로 추가 예정: `hraesvelgr/`(4층), `eikthyrnir/`(4층), `skoll-hati/`(4층), `nidhoggr/`(1~3층 루프), 그리고 아래 `auto-loop/`.
 
-### 공통 코드는 언제 빼나
-지금 ADB·화면 인식·전투 루프는 `ratatoskr/` 안에만 있다. 두 번째 봇(수르트)을 만들 때 **처음부터 복붙하지 말고**
-공통 부분을 `common/`로 빼는 걸 권장:
-- `common/`: ADB 래퍼·`serve`(cmd.txt) 루프·로그(`RatBot.cs`), 카드·슬롯·화면 판별(`Vision.cs` 일반 부분),
-  대상 지정·탭 검증·정보창 처리·물약·층 입장(`Bot.cs`의 `Fight`/`RunAuto` 뼈대)
+### 공통 코드와 빌드
+- `common/`: ADB 래퍼와 AR 설치 안내 감지, `serve` 명령 파일 루프, 로그, 카드 템플릿·슬롯 인식, 기존 물약·입장·결과·정보창·파티 등록 처리.
+- `surt/`: `run [N=20] [maxFloor=1]`. 좌표는 `Contracts.cs`의 `Layout`, 인식은 `SurtVision.Read`, 전투 판단은 `ISurtStrategy.Decide(Scene)`에 연결한다.
 - 보스 폴더: 보스별 판단(`Decide`)과 그 보스 전용 인식, 덱별 카드 템플릿(`cards.txt`)
 - 빌드: `csc`/`mcs`에 `../common/*.cs *.cs`를 같이 넘기면 된다(외부 패키지 없음, C# 5 문법 유지).
 
