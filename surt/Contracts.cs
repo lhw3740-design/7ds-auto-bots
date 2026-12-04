@@ -31,7 +31,7 @@ namespace RatBot
         public const int Width = 1080, Height = 1920;
         // 층 목록의 층 패널 가운데. 1층은 탭해서 입장 화면이 뜨는 것 확인(frames/floor_entry_f1).
         // 2·3층 패널은 (540,1045)/(540,735)로 보이지만 열린 상태를 본 적이 없어 Missing → maxFloor≥2면 2층 선택 직전에 정지(리뷰 반영).
-        public static readonly Point[] Floors = { new Point(540, 1355), Missing, Missing };
+        public static readonly Point[] Floors = { new Point(540, 1355), new Point(540, 1045), Missing };   // 2층: 1층과 같은 패널 모양·간격(310px), 2026-12-04 2층 시도용으로 활성
         public static readonly Point
             Enter = new Point(540, 1830),        // 입장 화면 청록 "시작합니다!"(행동력 30) — 실전 전 미사용
             Result = new Point(540, 1800),       // 승리(frames/w_0225)·패배(frames/stuck_2102) 화면 초록 "확인" — 같은 자리

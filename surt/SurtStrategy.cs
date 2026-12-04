@@ -370,7 +370,12 @@ namespace RatBot
                 }
             }
 
-            if (sc.Phase == 2) return Phase2(sc, hand, s, kind);
+            // [웹 gamewith 2026-12-04 재확인] 2층은 순서가 반대: P1 = 타입별 강화(1층 P2와 같음), P2·P3 = 타입 제시(지정 칸 2개).
+            // 그래서 "강화 페이즈"는 1층 P2, 2층 P1. 지정 칸이 하나라도 보이면 지정 칸 규칙이 우선.
+            bool anyMarker = false;
+            for (int j = 0; j < 4; j++) if (sc.Slot[j] == SlotKind.Marker) anyMarker = true;
+            bool enhancePhase = (sc.Floor == 2) ? sc.Phase == 1 : sc.Phase == 2;
+            if (enhancePhase && !anyMarker) return Phase2(sc, hand, s, kind);
 
             // ---- 1·3페이즈: 케나즈 지정 칸 맞추기 ----
             if (kind == SlotKind.Marker)
