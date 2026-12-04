@@ -32,6 +32,7 @@ namespace RatBot
         public double ArtDist = 9;
         // 자세 해제 카드 [스킬 정보 화면 확인]: 퀸 철권 연격(1성부터), 나시엔스 베노머스 댄스(2성부터)
         public bool BreaksStance { get { return !Empty && Type != SkillType.Ult && (Art == "QUEEN_S2" || (Art == "NAS_S1" && Stars >= 2)); } }
+        public bool DimSeal;       // 어둡기만 한 봉인 추정(연출로 화면 전체가 어두울 때와 구분 필요)
         public bool Sealed;        // 봉인(검게 잠김) 카드
         public bool Dim;           // 어두운 카드(사용 불가/봉인 추정)
         public bool Real { get { return !Empty && Type != SkillType.Unknown; } }
@@ -141,6 +142,13 @@ namespace RatBot
             // 전투 중. 손패가 보이고(아래 설명창·적 턴에 가려지지 않음) 슬롯 줄이 보일 때만 Battle(=입력 가능)
             for (int k = 0; k < 8; k++) sc.Hand[k] = ReadCard(im, k);
             int handOk = 0;
+            // 어둡기만 한 카드는 같은 손패에 정상 카드(봉인 아님)가 있을 때만 봉인으로 인정 — 전부 어두우면 연출로 화면이 어두워진 것
+            // (실전 12-04 15:27: 필살기 연출 중 전부 어두운 손패를 "전부 봉인"으로 읽고 카드 이동)
+            {
+                bool anyNormal = false;
+                foreach (SurtCard c in sc.Hand) if (!c.Empty && c.Type != SkillType.Unknown && c.Type != SkillType.Heal && !c.Sealed) anyNormal = true;   // 회복만 밝은 경우도 연출(15:27:01)
+                if (!anyNormal) foreach (SurtCard c in sc.Hand) if (c.DimSeal) { c.Type = SkillType.Unknown; c.Sealed = false; c.Dim = false; }
+            }
             foreach (SurtCard c in sc.Hand) if (!c.Empty && c.Type != SkillType.Unknown) handOk++;
             int visible = 0;
             for (int i = 0; i < 4; i++)
@@ -323,7 +331,7 @@ namespace RatBot
             if (c.Type == SkillType.Unknown && lav < 100 && ring >= 4 && ring < 40 && br < 90) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             // 기절 등으로 영웅 카드가 어둡게 잠긴 경우(실전 12-04 15:20, 나시엔스 기절, frames/nasiens_stunned_dim.png):
             // 일반 카드 br 57~58 ring 0, 필살기 br 85 lav 195~273. 쓸 수 없으니 봉인으로 표시
-            if (c.Type == SkillType.Unknown && br < 90 && lav < 400) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
+            if (c.Type == SkillType.Unknown && br < 90 && lav < 400) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; c.DimSeal = true; }
             // 하얗게 바랜 카드(번개 효과, 실전 12-04 02:38, frames/white_sealed_hand.png): 밝은데(br 130~170) 아이콘 색·테두리가 전혀 없음 → 봉인으로 본다
             if (c.Type == SkillType.Unknown && lav < 700 && ring < 4 && br >= 110 && red + pink + green == 0) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; MatchArt(im, c); return c; }

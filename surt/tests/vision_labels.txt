@@ -40,7 +40,7 @@ powersave_floorlist.png | Unknown | * | * | * | * | *
 boss_info_1.png | NotBattle | * | * | * | * | *
 enemy_info_p1.png | NotBattle | * | * | * | * | *
 enemy_p2_fire.png | NotBattle | * | * | * | * | *
-w_0198_164217.png | Battle | * | * | * | * | -
+w_0198_164217.png | Unknown | * | * | * | * | *
 stuck_2049.png | Battle | * | 1 | _,M:Debuff,_,_ | * | *
 w_0538_205047.png | NotBattle | * | * | * | * | *
 stuck_2053.png | Battle | * | 2 | X,X,_,_ | * | *
