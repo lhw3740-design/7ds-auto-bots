@@ -18,6 +18,9 @@ namespace RatBot
             var vision = new LoopVision();
             Func<string, Scene> read = name => vision.Read(Img.Load(Path.Combine(frames, name)));
             var run = new SurtRun(1, 1, new SurtStrategy());
+            // floorlist_f1_ready는 행동력 212/239(최대 미만) → 먼저 물약 창을 연다(claude 2026-12-04)
+            Check(run.Step(read("floorlist_f1_ready.png")) == new Point(403, 95), "F1 open potion");
+            Check(run.Step(read("stamina_plus_window.png")) == new Point(540, 1447), "F1 use potion");
             Check(run.Step(read("floorlist_f1_ready.png")) == Layout.Floors[0], "F1 select");
             Scene entry = read("w_2881_005124.png");
             Check(run.Step(entry, 0) == null, "wait for entry slide");
@@ -44,7 +47,9 @@ namespace RatBot
             Check(run.Finished == "complete", "verified F1 after reset");
 
             run = new SurtRun(1, 1, new SurtStrategy());
-            run.Step(read("floorlist_after_reset.png"));
+            run.Step(read("floorlist_after_reset.png"));     // 행동력 최대 미만 → 물약 창 열기
+            run.Step(read("stamina_plus_window.png"));       // 물약 사용
+            Check(run.Step(read("floorlist_after_reset.png")) == Layout.Floors[0], "select after potion");
             Check(run.Step(entry, 0) == null, "first entry frame");
             run.Step(new Scene { Screen = Screen.Unknown }, 1000);
             Check(run.Step(entry, 2000) == null, "interrupted transition");

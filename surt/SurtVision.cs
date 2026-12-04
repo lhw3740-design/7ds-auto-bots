@@ -58,6 +58,7 @@ namespace RatBot
         public int RuneGreen;
         public bool RuneReady;                              // 왼쪽 룬 문양 버튼 활성(아직 활성 상태를 본 적 없음 → 추정)
         public int RuneSat, AbilityGlow;                    // 로그·보정용 원시값
+        public bool StaminaBelowMax;   // 층 목록 상단 행동력 옆에 회복 타이머가 보임(= 최대치 239 미만)
         public bool PowerSave;                              // "호크를 깨워서 절전 모드 해제" 화면
         public string Why = "";                             // 화면 판별 근거(로그용)
 
@@ -120,7 +121,14 @@ namespace RatBot
             if (IsDefeat(im)) { sc.Screen = Screen.Defeat; sc.Why = "defeat"; sc.Floor = lastListFloor; return sc; }
             if (IsVictory(im)) { sc.Screen = Screen.Victory; sc.Why = "victory"; sc.Floor = lastListFloor; return sc; }
             int fl = FloorListFloor(im);
-            if (fl > 0) { lastListFloor = fl; sc.Screen = Screen.FloorList; sc.Floor = fl; sc.Why = "floorlist"; return sc; }
+            if (fl > 0)
+            {
+                lastListFloor = fl; sc.Screen = Screen.FloorList; sc.Floor = fl; sc.Why = "floorlist";
+                // 행동력이 최대(239) 미만이면 "01:41 212/239"처럼 타이머가 붙어 글자가 x≈207부터 시작, 이상이면 "400/239"가 x≈266부터
+                // (frames/floorlist_f1_ready·floorlist_after_reset vs now·loop_..._140631). x 200~255의 밝은 글자로 판별
+                sc.StaminaBelowMax = Count(im, 200, 78, 255, 112, 1, delegate (int r, int g, int b) { return r > 150 && b < 140 && Math.Abs(r - g) < 60; }) > 40;
+                return sc;
+            }
             if (fl < 0)
             {
                 // 화살표 없는 층 목록 = 방금 깬 층 다음으로 못 가고 하단 버튼이 "초기화"인 상태(frames/w_0228).

@@ -79,6 +79,22 @@ namespace RatBot
                     return;
                 }
             }
+            // claude 2026-12-04: 행동력 회복 물약 창(보유 물약 사용, frames/stamina_plus_window.png). 재화가 다이아가 아니라 보유 물약이고
+            // "사용"(540,1447)은 1개(+120) 사용. 다이아·구매 창을 막기 위해 창 안에 다이아(파랑) 픽셀이 하나도 없어야 한다.
+            // 측정: 사용 버튼 금색 2993, 양피지 29405, 물약 아이콘 535, 초록 + 130, 다이아 0. 초기화·포기 확인창은 금색·아이콘 0
+            {
+                int gold = Program.CountPix(frame, 420, 1410, 660, 1480, delegate (int r, int g, int b) { return r > 200 && g > 140 && g < 200 && b < 80; });
+                int parch = Program.CountPix(frame, 150, 920, 930, 1080, delegate (int r, int g, int b) { return r > 200 && g > 180 && b > 140; });
+                int potion = Program.CountPix(frame, 470, 600, 610, 730, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 90; });
+                int plus = Program.CountPix(frame, 680, 1255, 745, 1320, delegate (int r, int g, int b) { return g > 150 && r < 150 && b < 80; });
+                int diam = Program.CountPix(frame, 120, 560, 960, 1500, delegate (int r, int g, int b) { return b > 200 && g > 150 && r < 90; });
+                if (gold > 6000 && parch > 60000 && potion > 1000 && plus > 250 && diam == 0)
+                {
+                    scene.Screen = Screen.OwnedFreePotion; scene.Why = "OwnedFreePotion(shape)";
+                    scene.PanelButton = new Point(540, 1447);
+                    return;
+                }
+            }
             foreach (Panel p in panels)
             {
                 // Skip hashing a large parchment when its bright upper corner is absent.

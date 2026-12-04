@@ -64,3 +64,4 @@ w_2888_005403.png | Unknown | * | * | * | * | *
 w_2770_003841.png | Battle | * | 3 | _,M:Heal,_,_ | * | *
 kenaz_question_marker.png | Battle | * | 3 | M:Unknown,L,L,L | * | *
 nasiens_stunned_dim.png | Battle | * | 2 | X,X,_,_ | * | *
+stamina_plus_window.png | OwnedFreePotion | * | * | * | * | *

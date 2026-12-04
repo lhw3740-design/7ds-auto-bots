@@ -14,7 +14,8 @@ namespace RatBot
         readonly int loops, maxFloor;
         readonly ISurtStrategy strategy;
         int floor = 1, cleared, losses;
-        bool won, potionUsed;
+        bool won, potionUsed, potionTried;
+        long potionOpenAt;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long entryFirstSeen = -1, entryLastSeen = -1, lastEntryTap;
         int entryAttempts;
@@ -162,8 +163,25 @@ namespace RatBot
                 return strategy.Decide(scene);
             }
             if (stage == Stage.Fight && screen == Screen.Info) target = Layout.CloseInfo;
+            // claude 2026-12-04: 회차 시작(1층 선택 전)에 행동력이 최대치 미만이면 상단 + (403,95)로 물약 창을 열어 1개(+120) 사용.
+            // 한 번 고를 때 한 번만 연다(potionTried). 물약 창에서 "사용"은 아래 OwnedFreePotion 분기가 누른다.
+            else if (stage == Stage.Select && screen == Screen.FloorList && scene.Floor == floor && scene.StaminaBelowMax && !potionTried)
+            {
+                potionTried = true; potionUsed = false; potionOpenAt = now;
+                Log.W("stamina below max -> open potion window");
+                return new Point(403, 95);   // lastTap을 남기지 않음: 창이 안 열려도 5초 뒤 층 선택으로 넘어간다
+            }
+            else if (stage == Stage.Select && screen == Screen.FloorList && potionTried && !potionUsed && now - potionOpenAt < 5000)
+                return null;   // 물약 창이 뜨기를 잠깐 기다림
+            else if (stage == Stage.Select && screen == Screen.OwnedFreePotion && potionTried && !potionUsed)
+            {
+                potionUsed = true;
+                Log.W("use 1 free stamina potion (+120)");
+                target = scene.PanelButton.Value;
+            }
             else if (stage == Stage.Select && screen == Screen.FloorList && scene.Floor == floor)
             {
+                potionTried = false;
                 potionUsed = false;
                 entryFirstSeen = -1;
                 entryAttempts = 0;
