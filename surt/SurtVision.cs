@@ -32,6 +32,8 @@ namespace RatBot
         public double ArtDist = 9;
         // 자세 해제 카드 [스킬 정보 화면 확인]: 퀸 철권 연격(1성부터), 나시엔스 베노머스 댄스(2성부터)
         public bool BreaksStance { get { return !Empty && Type != SkillType.Ult && (Art == "QUEEN_S2" || (Art == "NAS_S1" && Stars >= 2)); } }
+        public bool DimSeal;       // 어둡기만 한 봉인 추정(연출로 화면 전체가 어두울 때와 구분 필요)
+        public bool Sealed;        // 봉인(검게 잠김) 카드
         public bool Dim;           // 어두운 카드(사용 불가/봉인 추정)
         public bool Real { get { return !Empty && Type != SkillType.Unknown; } }
         public override string ToString()
@@ -53,6 +55,7 @@ namespace RatBot
         public int RedDebuff;     // 영웅 머리 위 빨간 디버프 아이콘(불꽃·폭발 등) 픽셀 수. 평소 0~90, 3페이즈 위기 900~1560
         public bool BossStance;   // 보스 버프 줄에 주황 자세(반격) 아이콘 [사용자: 자세 중 공격·어빌리티는 반격당함]
         public bool AbilityReady;                           // 조커 어빌리티 "다운 샷"(총 아이콘) 빨갛게 빛남
+        public int RuneGreen;
         public bool RuneReady;                              // 왼쪽 룬 문양 버튼 활성(아직 활성 상태를 본 적 없음 → 추정)
         public int RuneSat, AbilityGlow;                    // 로그·보정용 원시값
         public bool PowerSave;                              // "호크를 깨워서 절전 모드 해제" 화면
@@ -131,12 +134,21 @@ namespace RatBot
             if (IsFloorEntry(im)) { sc.Screen = Screen.FloorEntry; sc.Floor = lastListFloor; sc.Why = "entry"; return sc; }
             if (IsPartyScreen(im)) { sc.Screen = Screen.PartyRegistration; sc.Why = "party"; return sc; }
 
+            // 화면 전체가 하얗게/노랗게 번쩍이는 연출(frames/w_2888 입장 연출)은 전투 입력 화면이 아님
+            if (Bright(im, 0, 300, 1080, 1300) > 170) { sc.Why = "flash"; return sc; }
             sc.Phase = ReadPhase(im);
             if (sc.Phase == 0) { sc.Why = "no-phase"; return sc; }
             sc.Floor = lastListFloor;
             // 전투 중. 손패가 보이고(아래 설명창·적 턴에 가려지지 않음) 슬롯 줄이 보일 때만 Battle(=입력 가능)
             for (int k = 0; k < 8; k++) sc.Hand[k] = ReadCard(im, k);
             int handOk = 0;
+            // 어둡기만 한 카드는 같은 손패에 정상 카드(봉인 아님)가 있을 때만 봉인으로 인정 — 전부 어두우면 연출로 화면이 어두워진 것
+            // (실전 12-04 15:27: 필살기 연출 중 전부 어두운 손패를 "전부 봉인"으로 읽고 카드 이동)
+            {
+                bool anyNormal = false;
+                foreach (SurtCard c in sc.Hand) if (!c.Empty && c.Type != SkillType.Unknown && c.Type != SkillType.Heal && !c.Sealed) anyNormal = true;   // 회복만 밝은 경우도 연출(15:27:01)
+                if (!anyNormal) foreach (SurtCard c in sc.Hand) if (c.DimSeal) { c.Type = SkillType.Unknown; c.Sealed = false; c.Dim = false; }
+            }
             foreach (SurtCard c in sc.Hand) if (!c.Empty && c.Type != SkillType.Unknown) handOk++;
             int visible = 0;
             for (int i = 0; i < 4; i++)
@@ -153,7 +165,10 @@ namespace RatBot
             sc.AbilityReady = sc.AbilityGlow > 700;
             sc.RuneSat = RuneSaturation(im);
             // 회색 상태 채도 ~10~20(측정). 활성 상태는 아직 못 봤다 → 채도가 크게 오르면 활성으로 추정.
-            sc.RuneReady = sc.RuneSat > 45;
+            // [사용자 플레이 2026-12-04 00:40, frames/rune_spell_heal_used.png] 룬 스펠 "회복의 형상"(아군 과열 해제 + 생명력 50% 회복)은
+            // 버튼이 초록색으로 빛날 때 쓸 수 있다(초록 픽셀 58~66). 붉은 상태(빨강 116~160)는 "사용할 수 없는 상태"(frames/rune_unusable_msg.png).
+            sc.RuneGreen = Count(im, 45, 1290, 125, 1370, 2, delegate (int r, int g, int b) { return g > 170 && r < 170 && g > b + 40; });
+            sc.RuneReady = sc.RuneGreen >= 30;
             bool enemyTurn = EnemyTurnBanner(im);
             if (handOk >= 3 && visible == 4 && sc.OpenSlot >= 0 && !enemyTurn)
             {
@@ -310,6 +325,15 @@ namespace RatBot
             else if (blue > 40) c.Type = SkillType.Buff;      // 이 덱엔 없음(색 추정)
             else if (gold > 60 && ring > 20) c.Type = SkillType.Stance;  // 이 덱엔 없음(색 추정)
             else c.Type = SkillType.Unknown;
+            // 봉인된 카드(실전 12-04 02:16, frames/all_sealed_but_heal.png): 카드가 어둡고(br 40~78) 타입 아이콘이 회색(색 0, ring ≤17).
+            // 사용 불가로 표시하되 카드 칸은 차 있는 것으로 센다(타입 미상이라 전투 화면 판정에서 빠지던 문제).
+            // 회색 아이콘 테두리 ring 5~17, 연출 중 어두운 카드(w_0198)는 0
+            if (c.Type == SkillType.Unknown && lav < 100 && ring >= 4 && ring < 40 && br < 90) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
+            // 기절 등으로 영웅 카드가 어둡게 잠긴 경우(실전 12-04 15:20, 나시엔스 기절, frames/nasiens_stunned_dim.png):
+            // 일반 카드 br 57~58 ring 0, 필살기 br 85 lav 195~273. 쓸 수 없으니 봉인으로 표시
+            if (c.Type == SkillType.Unknown && br < 90 && lav < 400) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; c.DimSeal = true; }
+            // 하얗게 바랜 카드(번개 효과, 실전 12-04 02:38, frames/white_sealed_hand.png): 밝은데(br 130~170) 아이콘 색·테두리가 전혀 없음 → 봉인으로 본다
+            if (c.Type == SkillType.Unknown && lav < 700 && ring < 4 && br >= 110 && red + pink + green == 0) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; MatchArt(im, c); return c; }
             int st = Count(im, x - 60, 1845, x + 40, 1885, 1, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 100; });
             c.Stars = st < 170 ? 1 : st < 280 ? 2 : 3;
@@ -349,9 +373,21 @@ namespace RatBot
             // 자물쇠는 낸 카드 판정보다 먼저: 막 잠긴 자물쇠 칸은 금빛 테두리가 반짝여 타입 아이콘으로 오판됨(실전 frames/w_1907·w_1928)
             if (lockOr > 150 && darkRed > 600 && gold < 50) return SlotKind.Lock;
             if (moveIcon > 300 && blue < tot * 0.3) return SlotKind.Filled;
+            // 회복 지정 칸은 어두운 초록 바탕(g 60~85) + 밝은 별(실전 3페이즈 frames/w_2770: 초록 1102) → 어둡다고 빈 칸으로 오판하던 것 수정.
+            // 빈 칸·다른 지정 칸·낸 카드의 초록 카드는 이 조건(대부분이 진한 초록) 근처도 안 감
+            int dkGreen = Count(im, x0, y0, x1, y1, 2, delegate (int r, int g, int b) { return g > r + 30 && g > 45 && g < 140 && b < g; });
+            if (dkGreen > tot * 0.35 && !icon && !lavender) { t = SkillType.Heal; return SlotKind.Marker; }
+            // "?" 지정 칸(실전 12-04 03:45, frames/kenaz_question_marker.png): 갈색·주황 바탕(166,82,0)에 물음표. 타입 미공개 → Unknown 지정으로 보고 전략이 공격 카드를 낸다
+            int qBrown = Count(im, x0, y0, x1, y1, 2, delegate (int r, int g, int b) { return r > 105 && r < 200 && g > 40 && g < 110 && b < 30; });
+            if (qBrown > tot * 0.45 && !icon && !lavender) { t = SkillType.Unknown; return SlotKind.Marker; }
             if (dark > tot * 0.6) return SlotKind.Empty;
+            // 하얗게 바랜 낸 카드(같은 프레임 3번 칸: 모든 색·어두움 0) → 낸 칸
+            if (dark < tot / 20 && blue < 50 && green < 50 && purple < 50 && gold < 50 && darkRed < 50 && orange < 50 && lockOr < 50) return SlotKind.Filled;
+            // "스킬을 이동, 등록, 사용하거나 슬롯을 닫아 주세요." 안내 글자가 빈 칸 위에 겹친 경우(실전 2번 칸: dk974 go128)
+            if (dark > tot * 0.4 && blue < 50 && green < 50 && purple < 50 && gold < 200 && darkRed < 100 && orange < 150 && lockOr < 200) return SlotKind.Empty;
             if (icon || lavender) return SlotKind.Filled;
-            if (lockOr > 300 && gold > 100 && darkRed > 200) return SlotKind.Fire;   // 빛나는 금색 자세 지정 칸은 dr≈0
+            // 불꽃 칸: 어두운 빨강이 적게 잡히는 경우도 있음(실전 frames/all_sealed_but_heal.png 3번 칸: lock534 dr111 go512 or401 → 자세 지정으로 오판)
+            if (lockOr > 300 && gold > 100 && (darkRed > 200 || (orange > 300 && darkRed > 80 && gold < 800))) return SlotKind.Fire;   // 자세 지정 칸: go1416 dr0   // 빛나는 금색 자세 지정 칸은 dr≈0
             // 지정 칸(케나즈) 후보: 단색 계열이 넓게 차지. 카드 이동(파란 화살표)·애니메이션 중 카드도 여기 걸릴 수 있어
             // 전략 쪽에서 "이번 턴에 이미 채운 칸 수"와 함께 해석한다.
             if (blue > tot * 0.3) { t = SkillType.Buff; return SlotKind.Marker; }

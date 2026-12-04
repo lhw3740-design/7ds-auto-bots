@@ -65,6 +65,20 @@ namespace RatBot
 
         public void Read(Img frame, Scene scene)
         {
+            // claude 2026-12-04: 초기화 확인창은 재화·가격이 없는 고정 창인데 실기 렌더링 ±1 차이로 정확 해시가 실패했다
+            // (frames/reset_confirm.png vs now2.png, 최대 차이 1). 이 창만 형태로 판정: 양피지 + 빨간 취소(370,1100) + 초록 확인(715,1100).
+            // 측정: 확인창 2180/3590/22449, 전투 포기창 445/1464/23966(제외), 층 목록·승리·패배 ≤7/0/891. 물약·구매 창은 계속 정확 해시만.
+            {
+                int red = Program.CountPix(frame, 250, 1065, 490, 1135, delegate (int r, int g, int b) { return r > 140 && g < 90 && b < 80; });
+                int grn = Program.CountPix(frame, 595, 1065, 835, 1135, delegate (int r, int g, int b) { return g > 130 && r < 110 && g > r + 40; });
+                int parch = Program.CountPix(frame, 200, 840, 880, 1000, delegate (int r, int g, int b) { return r > 200 && g > 180 && b > 140; });
+                if (red > 4000 && grn > 7000 && parch > 60000)
+                {
+                    scene.Screen = Screen.ResetConfirmation; scene.Why = "ResetConfirmation(shape)";
+                    scene.PanelButton = new Point(715, 1100);
+                    return;
+                }
+            }
             foreach (Panel p in panels)
             {
                 // Skip hashing a large parchment when its bright upper corner is absent.

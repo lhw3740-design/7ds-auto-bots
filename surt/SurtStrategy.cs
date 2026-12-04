@@ -46,7 +46,7 @@ namespace RatBot
         int actions, tapFails;
         DateTime lastCall = DateTime.MinValue, lastTap = DateTime.MinValue;
         string sigAtTap;              // 카드 탭 직전 손패 모양. 바뀌면 탭이 먹힌 것
-        public bool TryRune = false;
+        public bool TryRune = true;   // 초록 룬(회복의 형상)일 때만 RuneReady
         public int RedDanger = 600;   // 빨간 디버프 픽셀이 이보다 많으면 회복 우선(평소 ≤90, 위기 ≥900)
         bool healedThisTurn, nasCombo;
         DateTime turnSeen = DateTime.MinValue;
@@ -211,6 +211,24 @@ namespace RatBot
             // 그 전에 누르면 탭이 무시되고 지정 칸을 모른 채 카드를 고른다 → 턴 첫 행동 전에 4.5초 기다린다.
             if (!TestMode && actions == 0 && (DateTime.UtcNow - turnSeen).TotalSeconds < 4.5) { LastReason = "wait kenaz marker"; return null; }
             int s = SlotForAction(sc, actions);
+            // 턴을 다 채웠다고 셌는데 내 턴 화면에서 일부 칸만 차 있고 빈 칸이 6초 넘게 그대로면 세기 오류로 보고 복구한다
+            // (실전 12-04 02:55:56: 카드 합치기로 손패가 늦게 줄어 마지막 탭을 성공으로 잘못 셈 → 마지막 칸을 비운 채 시간 초과).
+            // 턴이 끝나 넘어가는 중이면 칸이 전부 비거나 적 턴이 되므로 이 조건에 걸리지 않는다.
+            if (s < 0 && turnDone && !cardPending && (DateTime.UtcNow - lastTap).TotalSeconds > 6)
+            {
+                int filledNow = 0, emptyIdx = -1;
+                for (int i = 0; i < 4; i++)
+                {
+                    if (skipSlot[i] || sc.Slot[i] == SlotKind.Lock || sc.Slot[i] == SlotKind.Closed) continue;
+                    if (sc.Slot[i] == SlotKind.Filled) filledNow++;
+                    else if (emptyIdx < 0 && (sc.Slot[i] == SlotKind.Empty || sc.Slot[i] == SlotKind.Marker || sc.Slot[i] == SlotKind.Fire)) emptyIdx = i;
+                }
+                if (filledNow > 0 && emptyIdx >= 0)
+                {
+                    Log.W("surt: turn counted full but slot" + (emptyIdx + 1) + " still open for 6s -> recount " + actions + " -> " + filledNow);
+                    actions = filledNow; turnDone = false; s = SlotForAction(sc, actions);
+                }
+            }
             // 다 냈다고 셌는데 빈 칸이 4초 넘게 남아 있으면 칸 기준으로 다시 센다(세기 오류 복구)
             if (s < 0 && !turnDone && (DateTime.UtcNow - lastTap).TotalSeconds > 4)   // 턴을 다 채운 뒤에는 다시 세지 않음(23:40:50 적 턴 중 재입력)
             {
@@ -240,7 +258,7 @@ namespace RatBot
             if (TryRune && sc.RuneReady && !runeTried)
             {
                 runeTried = true; otherPending = true;
-                return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune button looks active (sat=" + sc.RuneSat + ") - experimental");
+                return SurtAct.Tap(SurtVision.RuneX, SurtVision.RuneY, "rune spell (green, heal 50% + overheat cleanse) g=" + sc.RuneGreen);
             }
 
             curSig = Sig(sc); curHand = HandCount(sc);
@@ -250,6 +268,25 @@ namespace RatBot
             List<SurtCard> hand = new List<SurtCard>();
             foreach (SurtCard c in sc.Hand) if (c != null && c.Real) hand.Add(c);
             if (hand.Count == 0) { LastReason = "no readable card"; return null; }
+
+            // [사용자 확인 2026-12-04] 회복 외 스킬이 전부 검게 봉인되는 경우: 회복도 쓰지 말고
+            // 카드를 옆으로 옮겨 패를 정리하거나 칸을 잠가서 턴을 넘긴다.
+            int usable = 0, sealed_ = 0;
+            foreach (SurtCard c in hand) { if (c.Sealed) sealed_++; else if (c.Type != SkillType.Heal && !c.Dim) usable++; }
+            if (sealed_ > 0 && usable == 0)
+            {
+                if (AllowSwipe && !movedThisTurn)
+                {
+                    SurtAct mv = MoveAct(sc, true);
+                    if (mv != null)
+                    {
+                        movedThisTurn = true;
+                        cardPending = true; sigAtTap = curSig; handAtTap = curHand; swipePending = true;
+                        mv.Why = "ALL SEALED (" + sealed_ + ") <- " + mv.Why; return mv;
+                    }
+                }
+                return CloseSlot(s, "slot" + (s + 1) + " ALL SEALED except heal <- close slot (X), pass turn");
+            }
 
             // 지금 칸이 지정 칸인지: 아직 안 채운 칸(s 이후)에 보이는 색 카드는 지정 카드로 본다.
             SlotKind kind = sc.Slot[s];
@@ -343,11 +380,12 @@ namespace RatBot
                 // [사용자 확인 2026-12-03] 필살기는 지정 칸 규칙을 "못 지킨" 것으로 판정된다 → 지정 칸에 필살기 금지.
                 // [사용자 확인] 칸을 누르면 X로 잠기고 아무것도 안 하고 넘길 수 있다 → 맞는 카드가 없으면 그 칸을 잠근다(벌칙 회피).
                 // [사용자 확인 2026-12-04] 자세 지정 칸은 넘기지 말고 공격 카드를 낸다
-                if (want == SkillType.Stance)
+                // [사용자 확인 2026-12-04] 버프(파란색) 지정 칸도 이 덱엔 카드가 없으니 공격 카드를 낸다
+                if (want == SkillType.Stance || want == SkillType.Buff || want == SkillType.Unknown)   // Unknown = "?" 지정 칸(가정: 공격 카드)
                 {
                     SurtCard atk = Best(hand, SkillType.Attack, null);
                     if (atk == null) atk = BestDamage(hand, null, false);
-                    if (atk != null) return CardTap(atk, "slot" + (s + 1) + " kenaz Stance (no stance cards) <- attack card (user rule)");
+                    if (atk != null) return CardTap(atk, "slot" + (s + 1) + " kenaz " + want + " (no such cards) <- attack card (user rule)");
                 }
                 return CloseSlot(s, "slot" + (s + 1) + " kenaz " + want + " no matching card <- close slot (X)");
             }
@@ -396,16 +434,17 @@ namespace RatBot
         }
 
         // 카드 이동: 같은 스킬 2장이 나란히 붙도록 옮기면 랭크업도 된다. 우선 같은 타입·같은 별 카드끼리 붙이기.
-        SurtAct MoveAct(Scene sc)
+        SurtAct MoveAct(Scene sc) { return MoveAct(sc, false); }
+        SurtAct MoveAct(Scene sc, bool allowSealed)
         {
             for (int i = 0; i < 8; i++)
             {
                 SurtCard a = sc.Hand[i];
-                if (a == null || !a.Real || a.Type == SkillType.Ult || a.Dim) continue;
+                if (a == null || !a.Real || a.Type == SkillType.Ult || (a.Dim && !(allowSealed && a.Sealed))) continue;
                 for (int j = i + 2; j < 8; j++)
                 {
                     SurtCard b = sc.Hand[j];
-                    if (b == null || !b.Real || b.Dim || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
+                    if (b == null || !b.Real || (b.Dim && !(allowSealed && b.Sealed)) || b.Type != a.Type || b.Stars != a.Stars || b.Stars >= 3) continue;
                     if (a.Art == "?" || a.Art != b.Art) continue;   // 같은 스킬(같은 그림)끼리만 합쳐진다
                     SurtAct m = new SurtAct();
                     m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[i + 1]; m.Y2 = SurtVision.HandY;
@@ -417,7 +456,7 @@ namespace RatBot
             for (int j = 7; j >= 1; j--)
             {
                 SurtCard b = sc.Hand[j];
-                if (b == null || !b.Real || b.Type == SkillType.Ult || b.Dim) continue;
+                if (b == null || !b.Real || b.Type == SkillType.Ult || (b.Dim && !(allowSealed && b.Sealed))) continue;
                 SurtAct m = new SurtAct();
                 m.Swipe = true; m.X = SurtVision.HandX[j]; m.Y = SurtVision.HandY; m.X2 = SurtVision.HandX[j - 1]; m.Y2 = SurtVision.HandY;
                 m.Why = "P2 move card " + j + "->" + (j - 1);
