@@ -69,11 +69,13 @@ namespace RatBot
             // claude 2026-12-04 실전: 초기화 버튼·확인 탭을 게임이 가끔 무시해 같은 화면에서 영원히 대기 →
             // 같은 화면이 5초 넘게 그대로면 최대 3번까지 다시 누른다(재화가 드는 버튼이 아님).
             if (lastTap == screen && now - lastNavTap > 5000 && navRetries < 3 &&
-                ((stage == Stage.ConfirmReset && screen == Screen.FloorList && scene.ResetAvailable) ||
+                ((stage == Stage.Enter && screen == Screen.FloorList && scene.Floor == floor && entryAttempts == 0) ||   // 층 패널 탭 무시(실전 12-04 14:05)
+                 (stage == Stage.ConfirmReset && screen == Screen.FloorList && scene.ResetAvailable) ||
                  (stage == Stage.AfterReset && screen == Screen.ResetConfirmation && scene.PanelButton.HasValue)))
             {
                 navRetries++; lastNavTap = now;
                 Log.W("retap " + screen + " (" + navRetries + "/3)");
+                if (stage == Stage.Enter) return Layout.Floors[floor - 1];
                 return screen == Screen.FloorList ? Layout.Reset : scene.PanelButton.Value;
             }
             if ((screen == Screen.ResetConfirmation || screen == Screen.OwnedFreePotion ||
