@@ -151,6 +151,7 @@ namespace RatBot
         internal sealed class RunIO
         {
             public Func<Img> Capture = Grab;
+            public Action<Img, string> WritePng = (image, path) => image.SavePng(path);
             public Func<bool> DismissAr = () => A.DismissArInstaller();
             public Action<int> Wait = Thread.Sleep;
             public Func<long> Now;
@@ -184,7 +185,7 @@ namespace RatBot
                 if (watch.NeedNotice(now))
                 {
                     Log.W("still waiting in " + run.StageName + ": " + observed);
-                    if (lastFrame != null) SaveLoopFrame(lastFrame, "waiting");
+                    if (lastFrame != null) SaveLoopFrame(io, lastFrame, "waiting");
                 }
                 try
                 {
@@ -236,7 +237,7 @@ namespace RatBot
                         Rectangle bounds = new Rectangle(0, 0, Layout.Width, Layout.Height);
                         if (!bounds.Contains(p) || (swipe && !bounds.Contains(gesture.X2, gesture.Y2)))
                         {
-                            SaveLoopFrame(lastFrame, scene.Screen.ToString());
+                            SaveLoopFrame(io, lastFrame, scene.Screen.ToString());
                             Log.W("run stopped: uncalibrated action for " + scene.Screen);
                             return;
                         }
@@ -259,25 +260,68 @@ namespace RatBot
             }
             if (!stopAuto && run.Finished == null)
             {
-                if (lastFrame != null) SaveLoopFrame(lastFrame, "timeout");
+                if (lastFrame != null) SaveLoopFrame(io, lastFrame, "timeout");
                 Log.W("recovery limit in " + run.StageName + ", last observation " + observed);
             }
             Log.W("run stopped: " + (run.Finished ?? (stopAuto ? "requested" : "recovery limit")));
         }
 
-        static void SaveLoopFrame(Img frame, string reason)
+        static void SaveLoopFrame(RunIO io, Img frame, string reason)
         {
             try
             {
                 string folder = Path.Combine(Dir, "frames");
                 Directory.CreateDirectory(folder);
                 string path = Path.Combine(folder, "loop_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + reason + ".png");
-                frame.SavePng(path);
+                try { io.WritePng(frame, path); }
+                catch (Exception ex)
+                {
+                    Exception cause = ex.GetBaseException();
+                    if (!(cause is DllNotFoundException || cause is EntryPointNotFoundException ||
+                          cause is BadImageFormatException)) throw;
+                    path = Path.ChangeExtension(path, ".bmp");
+                    Log.W("PNG encoder unavailable, saving BMP: " + cause.Message);
+                    SaveDiagnosticBmp(frame, path);
+                }
                 Log.W("saved " + path);
             }
             catch (IOException ex) { Log.W("capture save failed: " + ex.Message); }
             catch (UnauthorizedAccessException ex) { Log.W("capture save failed: " + ex.Message); }
             catch (System.Runtime.InteropServices.ExternalException ex) { Log.W("capture save failed: " + ex.Message); }
+        }
+
+        // Uncompressed 32-bit BMP needs no native encoder. Negative height
+        // stores scan lines top to bottom, in the same order as the capture.
+        static void SaveDiagnosticBmp(Img frame, string path)
+        {
+            byte[] row = new byte[frame.W * 4];
+            int bytes = row.Length * frame.H;
+            using (var writer = new BinaryWriter(File.Create(path)))
+            {
+                writer.Write((ushort)0x4d42);
+                writer.Write(54 + bytes);
+                writer.Write(0);
+                writer.Write(54);
+                writer.Write(40);
+                writer.Write(frame.W);
+                writer.Write(-frame.H);
+                writer.Write((ushort)1);
+                writer.Write((ushort)32);
+                writer.Write(0);
+                writer.Write(bytes);
+                writer.Write(new byte[16]); // resolution and palette counts
+                for (int y = 0; y < frame.H; y++)
+                {
+                    int offset = y * row.Length;
+                    for (int x = 0; x < row.Length; x += 4)
+                    {
+                        row[x] = frame.D[offset + x + 2];
+                        row[x + 1] = frame.D[offset + x + 1];
+                        row[x + 2] = frame.D[offset + x];
+                    }
+                    writer.Write(row);
+                }
+            }
         }
     }
 }

@@ -11,7 +11,7 @@ namespace RatBot
         static int Main(string[] args)
         {
             string[] paths = Directory.GetFiles(args[0]).Where(p =>
-                new[] { ".jpg", ".jpeg", ".png" }.Contains(Path.GetExtension(p).ToLowerInvariant()))
+                new[] { ".jpg", ".jpeg", ".png", ".bmp" }.Contains(Path.GetExtension(p).ToLowerInvariant()))
                 .OrderBy(p => p, StringComparer.Ordinal).ToArray();
             if (paths.Length == 0) { Console.Error.WriteLine("No frames: " + args[0]); return 1; }
             var counts = new SortedDictionary<Screen, int>();

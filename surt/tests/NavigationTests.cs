@@ -98,6 +98,9 @@ namespace RatBot
                 io.Now = () => now;
                 io.Wait = ms => now += ms;
                 io.DismissAr = () => false;
+                io.WritePng = delegate {
+                    throw new TypeInitializationException("System.Drawing.GDIPlus", new DllNotFoundException("libgdiplus.dylib"));
+                };
                 Img fading = Img.Load(Path.Combine(frames, "w_0832_210100.png"));
                 Img victory = Img.Load(Path.Combine(frames, "w_0225_164409.png"));
                 Img list = Img.Load(Path.Combine(frames, "floorlist_after_clear_f2arrow.png"));
@@ -119,6 +122,14 @@ namespace RatBot
                 Check(run.Finished == "complete" && controls.Count == 4 && controls[0] == Layout.Result &&
                     controls[1] == Layout.Result && controls[2] == Layout.Reset && controls[3] == new Point(715,1100),
                     "recover transient failures, then complete exactly once");
+
+                string[] captures = Directory.GetFiles(Path.Combine(tmp, "frames"), "*_waiting.bmp");
+                Check(captures.Length == 1, "diagnostic survives missing PNG encoder");
+                Img saved = Img.Load(captures[0]);
+                Check(saved.W == fading.W && saved.H == fading.H, "diagnostic frame dimensions");
+                for (int i = 0; i < saved.D.Length; i += 4)
+                    if (saved.D[i] != fading.D[i] || saved.D[i + 1] != fading.D[i + 1] || saved.D[i + 2] != fading.D[i + 2])
+                        throw new Exception("diagnostic pixel mismatch at " + i);
 
                 run = new SurtRun(1, 1, battle, true);
                 now = 0;
