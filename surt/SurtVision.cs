@@ -321,6 +321,9 @@ namespace RatBot
             // 사용 불가로 표시하되 카드 칸은 차 있는 것으로 센다(타입 미상이라 전투 화면 판정에서 빠지던 문제).
             // 회색 아이콘 테두리 ring 5~17, 연출 중 어두운 카드(w_0198)는 0
             if (c.Type == SkillType.Unknown && lav < 100 && ring >= 4 && ring < 40 && br < 90) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
+            // 기절 등으로 영웅 카드가 어둡게 잠긴 경우(실전 12-04 15:20, 나시엔스 기절, frames/nasiens_stunned_dim.png):
+            // 일반 카드 br 57~58 ring 0, 필살기 br 85 lav 195~273. 쓸 수 없으니 봉인으로 표시
+            if (c.Type == SkillType.Unknown && br < 90 && lav < 400) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             // 하얗게 바랜 카드(번개 효과, 실전 12-04 02:38, frames/white_sealed_hand.png): 밝은데(br 130~170) 아이콘 색·테두리가 전혀 없음 → 봉인으로 본다
             if (c.Type == SkillType.Unknown && lav < 700 && ring < 4 && br >= 110 && red + pink + green == 0) { c.Type = SkillType.Attack; c.Dim = true; c.Sealed = true; }
             if (c.Type == SkillType.Ult) { c.Stars = 0; c.Dim = false; MatchArt(im, c); return c; }

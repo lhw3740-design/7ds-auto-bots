@@ -40,7 +40,7 @@ powersave_floorlist.png | Unknown | * | * | * | * | *
 boss_info_1.png | NotBattle | * | * | * | * | *
 enemy_info_p1.png | NotBattle | * | * | * | * | *
 enemy_p2_fire.png | NotBattle | * | * | * | * | *
-w_0198_164217.png | Unknown | * | * | * | * | *
+w_0198_164217.png | Battle | * | * | * | * | -
 stuck_2049.png | Battle | * | 1 | _,M:Debuff,_,_ | * | *
 w_0538_205047.png | NotBattle | * | * | * | * | *
 stuck_2053.png | Battle | * | 2 | X,X,_,_ | * | *
@@ -63,3 +63,4 @@ white_sealed_hand.png | Battle | * | 2 | X,M:Heal,X,_ | * | *
 w_2888_005403.png | Unknown | * | * | * | * | *
 w_2770_003841.png | Battle | * | 3 | _,M:Heal,_,_ | * | *
 kenaz_question_marker.png | Battle | * | 3 | M:Unknown,L,L,L | * | *
+nasiens_stunned_dim.png | Battle | * | 2 | X,X,_,_ | * | *
