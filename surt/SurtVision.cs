@@ -366,6 +366,9 @@ namespace RatBot
             // 빈 칸·다른 지정 칸·낸 카드의 초록 카드는 이 조건(대부분이 진한 초록) 근처도 안 감
             int dkGreen = Count(im, x0, y0, x1, y1, 2, delegate (int r, int g, int b) { return g > r + 30 && g > 45 && g < 140 && b < g; });
             if (dkGreen > tot * 0.35 && !icon && !lavender) { t = SkillType.Heal; return SlotKind.Marker; }
+            // "?" 지정 칸(실전 12-04 03:45, frames/kenaz_question_marker.png): 갈색·주황 바탕(166,82,0)에 물음표. 타입 미공개 → Unknown 지정으로 보고 전략이 공격 카드를 낸다
+            int qBrown = Count(im, x0, y0, x1, y1, 2, delegate (int r, int g, int b) { return r > 105 && r < 200 && g > 40 && g < 110 && b < 30; });
+            if (qBrown > tot * 0.45 && !icon && !lavender) { t = SkillType.Unknown; return SlotKind.Marker; }
             if (dark > tot * 0.6) return SlotKind.Empty;
             // 하얗게 바랜 낸 카드(같은 프레임 3번 칸: 모든 색·어두움 0) → 낸 칸
             if (dark < tot / 20 && blue < 50 && green < 50 && purple < 50 && gold < 50 && darkRed < 50 && orange < 50 && lockOr < 50) return SlotKind.Filled;

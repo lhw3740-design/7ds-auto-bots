@@ -381,7 +381,7 @@ namespace RatBot
                 // [사용자 확인] 칸을 누르면 X로 잠기고 아무것도 안 하고 넘길 수 있다 → 맞는 카드가 없으면 그 칸을 잠근다(벌칙 회피).
                 // [사용자 확인 2026-12-04] 자세 지정 칸은 넘기지 말고 공격 카드를 낸다
                 // [사용자 확인 2026-12-04] 버프(파란색) 지정 칸도 이 덱엔 카드가 없으니 공격 카드를 낸다
-                if (want == SkillType.Stance || want == SkillType.Buff)
+                if (want == SkillType.Stance || want == SkillType.Buff || want == SkillType.Unknown)   // Unknown = "?" 지정 칸(가정: 공격 카드)
                 {
                     SurtCard atk = Best(hand, SkillType.Attack, null);
                     if (atk == null) atk = BestDamage(hand, null, false);
