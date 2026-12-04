@@ -399,7 +399,9 @@ namespace RatBot
             // 지정 칸(케나즈) 후보: 단색 계열이 넓게 차지. 카드 이동(파란 화살표)·애니메이션 중 카드도 여기 걸릴 수 있어
             // 전략 쪽에서 "이번 턴에 이미 채운 칸 수"와 함께 해석한다.
             if (blue > tot * 0.3) { t = SkillType.Buff; return SlotKind.Marker; }
-            if (green > tot * 0.3) { t = SkillType.Heal; return SlotKind.Marker; }
+            // 밝은 초록 = 우리가 낸 나시엔스 회복 카드(실전 12-04 20:29, frames/hand7_1.png: gr1485). 회복 지정 칸은 어두운 초록(위 dkGreen).
+            // 예전엔 이걸 회복 지정 칸으로 읽어, 회복을 낸 턴마다 낸 카드를 못 세고 대기했다(00:51:20, 20:29~20:30 정지)
+            if (green > tot * 0.3) return SlotKind.Filled;
             if (purple > tot * 0.15) { t = SkillType.Debuff; return SlotKind.Marker; }   // 실전 2026-12-03: 어두운 보라 지정 칸 432/2200 (프레임 stuck_2049)
             if (gold > tot * 0.12) { t = SkillType.Stance; return SlotKind.Marker; }
             if (darkRed > tot * 0.35) { t = SkillType.Attack; return SlotKind.Marker; }   // 빨강 바탕 + 흰 삼지창

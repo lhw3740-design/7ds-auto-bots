@@ -203,7 +203,10 @@ namespace RatBot
             // 8장이면 바로, 8장 미만이면(영웅이 죽어 손패가 줄어든 경우, frames/stuck_2059) 손패 모양이 2초 이상 그대로일 때.
             if (actions == 0 && HandCount(sc) < 8)
             {
-                string sig = Sig(sc);
+                // 안정 판정은 빈 칸 위치만 본다: 번개로 바랜 봉인 카드가 매 프레임 A(d)/?/U로 깜빡여 전체 손패 모양은 영영 안정되지 않음
+                // (실전 12-04 20:29~20:30 "wait hand dealt (7/8)" 1분 대기 → 정지)
+                string sig = "";
+                foreach (SurtCard c in sc.Hand) sig += (c == null || c.Empty) ? "-" : "o";
                 if (sig != stableSig) { stableSig = sig; stableSince = DateTime.UtcNow; }
                 if (TestMode || (DateTime.UtcNow - stableSince).TotalSeconds < 2) { LastReason = "wait hand dealt (" + HandCount(sc) + "/8)"; return null; }
             }

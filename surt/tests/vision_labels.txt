@@ -59,9 +59,10 @@ w_1928_235820.png | Battle | * | 3 | _,L,L,L | * | *
 reset_confirm_2.png | ResetConfirmation | * | * | * | * | *
 giveup_confirm.png | Unknown | * | * | * | * | *
 all_sealed_but_heal.png | Battle | * | 2 | _,_,F,_ | *,*,H,*,H,H,*,H | 340,1470
-white_sealed_hand.png | Battle | * | 2 | X,M:Heal,X,_ | * | *
+white_sealed_hand.png | Battle | * | 2 | X,X,X,_ | * | *
 w_2888_005403.png | Unknown | * | * | * | * | *
 w_2770_003841.png | Battle | * | 3 | _,M:Heal,_,_ | * | *
 kenaz_question_marker.png | Battle | * | 3 | M:Unknown,L,L,L | * | *
 nasiens_stunned_dim.png | Battle | * | 2 | X,X,_,_ | * | *
 stamina_plus_window.png | OwnedFreePotion | * | * | * | * | *
+hand7_1.png | Battle | * | 2 | X,_,F,_ | * | *
