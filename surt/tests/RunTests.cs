@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 
 namespace RatBot
 {
@@ -56,6 +57,55 @@ namespace RatBot
                 Observe(run, Screen.Defeat, 1, loss < 3);
             }
             Check(run.Finished == "same floor lost three times", "loss limit");
+
+            var list = new Scene { Screen = Screen.FloorList, Floor = 1 };
+            run = new SurtRun(2, 1, strategy, true);
+            Check(run.Step(list, 0) == null, "one list frame is inconclusive");
+            run.Step(new Scene(), 1000);
+            Check(run.Step(list, 2000) == null, "unknown interrupts list confirmation");
+            Check(run.Step(list, 4000) == Layout.Floors[0], "missed result on the same floor");
+            run = SurtRun.Restore(run.Checkpoint(), strategy);
+            for (int loss = 2; loss <= 3; loss++)
+            {
+                Observe(run, Screen.FloorEntry, 1, true);
+                Observe(run, Screen.Defeat, 1, loss < 3);
+                if (loss < 3)
+                {
+                    run = SurtRun.Restore(run.Checkpoint(), strategy);
+                    Check(run.Step(new Scene { Screen = Screen.Defeat }, 6000) == Layout.Result, "recovered result tap");
+                    Observe(run, Screen.FloorList, 1, true);
+                }
+            }
+            Check(run.Finished == "same floor lost three times", "loss limit survives restart");
+
+            run = new SurtRun(1, 1, strategy, true);
+            var next = new Scene { Screen = Screen.FloorList, Floor = 2, ResetAvailable = true };
+            Check(run.Step(next, 0) == null && run.Step(next, 2000) == Layout.Reset, "confirmed advance after missed result");
+            run = SurtRun.Restore(run.Checkpoint(), strategy);
+            Check(run.Step(new Scene { Screen = Screen.ResetConfirmation }, 3000) == null, "no unverified modal after restart");
+            Observe(run, Screen.ResetConfirmation, 0, true);
+            run = SurtRun.Restore(run.Checkpoint(), strategy);
+            Check(run.Step(list, 4000) == null && run.Finished == "complete", "resume reset without repeating run");
+
+            var watch = new RunWatch();
+            watch.Observe("Fight", null, 0);
+            watch.Observe("Fight", new Scene(), 91000);
+            Check(watch.NeedNotice(91000) && !watch.Expired(91000), "long animation remains recoverable");
+            var turn = new Scene { Screen = Screen.Battle, Phase = 1 };
+            watch.Observe("Fight", turn, 200000);
+            watch.Observe("Fight", turn, 499999);
+            Check(!watch.Expired(499999) && watch.Expired(500000), "identical turns do not renew timeout");
+            watch.Observe("Fight", new Scene { Screen = Screen.Battle, Phase = 2 }, RunWatch.StageLimitMs);
+            Check(watch.Expired(RunWatch.StageLimitMs), "absolute limit even with fluctuating reads");
+
+            string path = Path.GetTempFileName();
+            try
+            {
+                Program.SaveState(path, "first");
+                Program.SaveState(path, "second");
+                Check(File.ReadAllText(path) == "second", "atomic checkpoint replacement");
+            }
+            finally { File.Delete(path); File.Delete(path + ".tmp"); }
 
             const string ar = "ActivityRecord{abc u0 com.netmarble.nanakr/com.google.ar.core.InstallActivity t5}";
             Check(Adb.ArInstallIsResumed("  topResumedActivity=" + ar), "AR foreground");

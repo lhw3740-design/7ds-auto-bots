@@ -1,13 +1,16 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading;
+using System.Globalization;
 
 namespace RatBot
 {
     public partial class Program
     {
-        static readonly LoopVision vision = new LoopVision();
+        static string StatePath { get { return Path.Combine(Dir, "run.state"); } }
+        static readonly object stateLock = new object();
 
         static int Main(string[] args)
         {
@@ -24,6 +27,7 @@ namespace RatBot
             }
             if (args.Length > 0 && args[0] == "test")
             {
+                var vision = new LoopVision();
                 SurtStrategy strategy = new SurtStrategy { TestMode = true, AllowSwipe = true };
                 for (int i = 1; i < args.Length; i++)
                 {
@@ -34,10 +38,76 @@ namespace RatBot
                 }
                 return 0;
             }
-            if (args.Length > 1 || args.Length == 1 && args[0] != "serve") return 1;
+            bool recover = args.Length == 2 && args[0] == "serve" && args[1] == "recover";
+            if (!recover && (args.Length > 1 || args.Length == 1 && args[0] != "serve")) return 1;
+            using (var owner = new FileStream(Path.Combine(Dir, "serve.lock"), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                try { owner.Lock(0, 1); }
+                catch (IOException) { Log.W("server already active in this worktree"); return 76; }
+                return ServeRun(recover);
+            }
+        }
+
+        static int ServeRun(bool recover)
+        {
+            if (!recover) File.Delete(StatePath);
             if (!ConnectDevice()) return 1;
-            Serve();
+            File.WriteAllText(Path.Combine(Dir, "serve.pid"), Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
+            try
+            {
+                if (recover && File.Exists(StatePath))
+                {
+                    if (PendingStop()) File.Delete(StatePath);
+                    else StartRun(0, 0, false, File.ReadAllText(StatePath));
+                }
+                Serve();
+            }
+            finally { File.Delete(Path.Combine(Dir, "serve.pid")); }
             return 0;
+        }
+
+        static bool PendingStop()
+        {
+            string path = Path.Combine(Dir, "cmd.txt");
+            if (!File.Exists(path)) return false;
+            foreach (string line in File.ReadAllLines(path))
+                if (line.Trim() == "stop" || line.Trim() == "quit") return true;
+            return false;
+        }
+
+        static void CancelRun()
+        {
+            lock (stateLock)
+            {
+                stopAuto = true;
+                File.Delete(StatePath);
+            }
+        }
+
+        static void StartRun(int loops, int maxFloor, bool resume, string checkpoint)
+        {
+            var battle = new BattleInput();
+            SurtRun run = checkpoint == null ? new SurtRun(loops, maxFloor, battle, resume) :
+                SurtRun.Restore(checkpoint, battle);
+            stopAuto = false;
+            SaveState(StatePath, run.Checkpoint());
+            autoThread = new Thread(delegate() {
+                try { Run(run, battle, resume || checkpoint != null, new RunIO()); }
+                catch (Exception ex) { Log.W("run stopped: " + ex); }
+                finally { lock (stateLock) File.Delete(StatePath); }
+            });
+            autoThread.IsBackground = true;
+            autoThread.Start();
+        }
+
+        // Rename on the same filesystem so a process crash leaves a complete record.
+        internal static void SaveState(string path, string state)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, state);
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
         }
 
         static string Exec(string line)
@@ -46,8 +116,8 @@ namespace RatBot
             switch (args[0])
             {
                 case "id": return args.Length > 1 ? "ID " + args[1] : "ID";
-                case "stop": stopAuto = true; return "stop requested";
-                case "quit": stopAuto = quit = true; return "bye";
+                case "stop": CancelRun(); return "stop requested";
+                case "quit": CancelRun(); quit = true; return "bye";
                 case "run":
                     int loops = 20, maxFloor = 1;
                     bool resume = args.Length > 3 && args[3] == "resume";
@@ -56,13 +126,7 @@ namespace RatBot
                         || loops < 1 || maxFloor < 1 || maxFloor > 3)
                         return "usage: run [positive count] [maxFloor 1-3] [resume]";
                     if (autoThread != null && autoThread.IsAlive) return "already running";
-                    stopAuto = false;
-                    autoThread = new Thread(delegate() {
-                        try { Run(loops, maxFloor, resume); }
-                        catch (Exception ex) { Log.W("run stopped: " + ex); }
-                    });
-                    autoThread.IsBackground = true;
-                    autoThread.Start();
+                    StartRun(loops, maxFloor, resume, null);
                     return "run started " + loops + " maxFloor=" + maxFloor;
                 default: return "unknown command";
             }
@@ -70,10 +134,11 @@ namespace RatBot
 
         // SurtRun alone gates battle decisions by stage and floor. The adapter
         // keeps the gesture from that single decision for this frame.
-        sealed class BattleInput : ISurtStrategy
+        internal sealed class BattleInput : ISurtStrategy
         {
             readonly SurtStrategy strategy = new SurtStrategy { AllowSwipe = true };
             public SurtAct Gesture;
+            public string LastReason { get { return strategy.LastReason; } }
 
             public Point? Decide(Scene scene)
             {
@@ -83,82 +148,136 @@ namespace RatBot
             }
         }
 
-        static void Run(int loops, int maxFloor, bool resume)
+        internal sealed class RunIO
         {
-            BattleInput battle = new BattleInput();
-            SurtRun run = new SurtRun(loops, maxFloor, battle, resume);
-            if (resume) vision.AssumeFloor(1);   // 전투 화면엔 층 표시가 없다 → 이어 하기는 1층으로 본다
-            Scene lastScene = null;
-            Img lastFrame = null;
-            DateTime nextWake = DateTime.MinValue;
-            DateTime deadline = DateTime.UtcNow.AddSeconds(60);
-            DateTime checkArUntil = resume ? DateTime.UtcNow.AddSeconds(45) : DateTime.MinValue;
-            DateTime nextArCheck = DateTime.MinValue;
-            while (!stopAuto && run.Finished == null && DateTime.UtcNow < deadline)
+            public Func<Img> Capture = Grab;
+            public Func<bool> DismissAr = () => A.DismissArInstaller();
+            public Action<int> Wait = Thread.Sleep;
+            public Func<long> Now;
+            public Action<Point, SurtAct> Send = delegate(Point p, SurtAct gesture)
             {
-                if (DateTime.UtcNow < checkArUntil && DateTime.UtcNow >= nextArCheck)
+                if (gesture != null && gesture.Swipe) A.Swipe(p.X, p.Y, gesture.X2, gesture.Y2, 900);
+                else A.Tap(p.X, p.Y);
+            };
+
+            public RunIO()
+            {
+                var clock = Stopwatch.StartNew();
+                Now = () => clock.ElapsedMilliseconds;
+            }
+        }
+
+        internal static void Run(SurtRun run, BattleInput battle, bool resume, RunIO io)
+        {
+            string saved = run.Checkpoint();
+            var vision = new LoopVision();
+            if (resume) vision.AssumeFloor(run.ExpectedFloor);
+            var watch = new RunWatch();
+            long nextWake = 0, nextArCheck = 0, checkArUntil = resume ? 45000 : -1;
+            Img lastFrame = null;
+            string observed = "no capture";
+            int errors = 0;
+            watch.Observe(run.StageName, null, 0);
+            while (!stopAuto && run.Finished == null && !watch.Expired(io.Now()))
+            {
+                long now = io.Now();
+                if (watch.NeedNotice(now))
                 {
-                    nextArCheck = DateTime.UtcNow.AddSeconds(2);
-                    if (A.DismissArInstaller()) { run.Step(new Scene { Screen = Screen.ArInstall }); Thread.Sleep(1000); continue; }
+                    Log.W("still waiting in " + run.StageName + ": " + observed);
+                    if (lastFrame != null) SaveLoopFrame(lastFrame, "waiting");
                 }
-                Img frame = Grab();
-                if (frame != null && frame.W == Layout.Width && frame.H == Layout.Height)
+                try
                 {
-                    Scene scene = vision.Read(frame);
-                    lastFrame = frame;
-                    lastScene = scene;
-                    if (scene.Screen == Screen.ArInstall)
+                    Scene scene = null;
+                    if (now < checkArUntil && now >= nextArCheck)
                     {
-                        run.Step(scene);
-                        checkArUntil = DateTime.UtcNow.AddSeconds(5);
-                        Thread.Sleep(1000);
-                        continue;
+                        nextArCheck = now + 2000;
+                        if (!stopAuto && io.DismissAr()) scene = new Scene { Screen = Screen.ArInstall };
                     }
+                    if (scene == null)
+                    {
+                        Img frame = io.Capture();
+                        if (frame == null || frame.W != Layout.Width || frame.H != Layout.Height)
+                            throw new InvalidDataException(frame == null ? "no capture" : "unexpected capture size " + frame.W + "x" + frame.H);
+                        lastFrame = frame;
+                        scene = vision.Read(frame);
+                    }
+
+                    now = io.Now();
+                    if (stopAuto || watch.Expired(now)) break;
                     battle.Gesture = null;
-                    Point? action = null;
-                    if (scene.PowerSave)
+                    Point? action = run.Step(scene, now);
+                    lock (stateLock)
                     {
-                        run.Step(new Scene { Screen = Screen.Unknown });
-                        if (DateTime.UtcNow >= nextWake) action = new Point(540, 960);
+                        if (stopAuto) break;
+                        if (run.Finished != null) { File.Delete(StatePath); break; }
+                        string current = run.Checkpoint();
+                        if (current != saved)
+                        {
+                            SaveState(StatePath, current);
+                            saved = current;
+                        }
                     }
-                    else action = run.Step(scene);
-                    if (scene.Screen == Screen.Battle) checkArUntil = DateTime.MinValue;
+                    if (scene.PowerSave && now >= nextWake)
+                    {
+                        action = new Point(540, 960);
+                        nextWake = now + 5000;
+                    }
+                    if (scene.Screen == Screen.ArInstall) checkArUntil = now + 5000;
+                    if (scene.Screen == Screen.Battle) checkArUntil = -1;
+                    observed = scene.Screen + " (" + scene.Why + ")";
+                    if (scene.Screen == Screen.Battle) observed += " " + battle.LastReason;
+                    watch.Observe(run.StageName, scene.Floor == run.ExpectedFloor ? scene : null, now);
                     if (action.HasValue && !stopAuto)
                     {
                         Point p = action.Value;
                         SurtAct gesture = battle.Gesture;
                         bool swipe = gesture != null && gesture.Swipe;
-                        Rectangle bounds = new Rectangle(0, 0, frame.W, frame.H);
+                        Rectangle bounds = new Rectangle(0, 0, Layout.Width, Layout.Height);
                         if (!bounds.Contains(p) || (swipe && !bounds.Contains(gesture.X2, gesture.Y2)))
                         {
-                            SaveLoopFrame(frame, scene.Screen.ToString());
-                            Log.W("stop: uncalibrated action for " + scene.Screen);
+                            SaveLoopFrame(lastFrame, scene.Screen.ToString());
+                            Log.W("run stopped: uncalibrated action for " + scene.Screen);
                             return;
                         }
-                        if (swipe) A.Swipe(p.X, p.Y, gesture.X2, gesture.Y2, 900)   /* 실전 2026-12-03: 400ms 드래그는 게임이 카드 이동으로 안 받음 */;
-                        else A.Tap(p.X, p.Y);
-                        if (scene.PowerSave) nextWake = DateTime.UtcNow.AddSeconds(5);
-                        if (scene.Screen == Screen.FloorEntry) checkArUntil = DateTime.UtcNow.AddSeconds(45);
-                        deadline = DateTime.UtcNow.AddSeconds(90);
+                        if (scene.Screen == Screen.FloorEntry) checkArUntil = now + 45000;
+                        io.Send(p, gesture);
                     }
+                    errors = 0;
                 }
-                Thread.Sleep(1000);
+                catch (Exception ex)
+                {
+                    if (ex is ThreadAbortException || ex is OutOfMemoryException || ex is AccessViolationException) throw;
+                    // Delivery of the last gesture may be ambiguous. The next
+                    // attempt always starts with a new capture and the same run.
+                    errors++;
+                    observed = ex.GetType().Name + ": " + ex.Message;
+                    if (errors == 1 || errors % 10 == 0) Log.W("retry after " + observed + " (" + errors + ")");
+                    run.Step(new Scene { Screen = Screen.Unknown }, now);
+                }
+                io.Wait(errors > 0 ? 2000 : 1000);
             }
-            if (!stopAuto && run.Finished == null && lastFrame != null)
+            if (!stopAuto && run.Finished == null)
             {
-                SaveLoopFrame(lastFrame, "timeout");
-                Log.W("timeout waiting in " + run.StageName + ", last screen " + lastScene.Screen + " (" + lastScene.Why + ")");
+                if (lastFrame != null) SaveLoopFrame(lastFrame, "timeout");
+                Log.W("recovery limit in " + run.StageName + ", last observation " + observed);
             }
-            Log.W("run stopped: " + (run.Finished ?? (stopAuto ? "requested" : "screen/action timeout")));
+            Log.W("run stopped: " + (run.Finished ?? (stopAuto ? "requested" : "recovery limit")));
         }
 
         static void SaveLoopFrame(Img frame, string reason)
         {
-            string folder = Path.Combine(Dir, "frames");
-            Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, "loop_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + reason + ".png");
-            frame.SavePng(path);
-            Log.W("saved " + path);
+            try
+            {
+                string folder = Path.Combine(Dir, "frames");
+                Directory.CreateDirectory(folder);
+                string path = Path.Combine(folder, "loop_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + reason + ".png");
+                frame.SavePng(path);
+                Log.W("saved " + path);
+            }
+            catch (IOException ex) { Log.W("capture save failed: " + ex.Message); }
+            catch (UnauthorizedAccessException ex) { Log.W("capture save failed: " + ex.Message); }
+            catch (System.Runtime.InteropServices.ExternalException ex) { Log.W("capture save failed: " + ex.Message); }
         }
     }
 }

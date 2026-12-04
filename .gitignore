@@ -8,3 +8,8 @@ serve_console.txt
 cmd.txt
 stop_dev.txt
 .DS_Store
+/surt/run.state
+/surt/run.state.tmp
+/surt/supervise.lock
+/surt/serve.pid
+/surt/serve.lock

@@ -14,6 +14,7 @@ for suite in RunTests VisionTests NavigationTests AllFrames; do
     mcs "${opts[@]}" -main:"RatBot.$suite" -out:"$build/$suite.exe" "${sources[@]}" "tests/$suite.cs"
 done
 status=0
+python3 tests/test_supervisor.py || status=1
 mono "$build/RunTests.exe" || status=1
 mono "$build/VisionTests.exe" tests/vision_labels.txt "$frames" > "$build/labels" || status=1
 cat "$build/labels"
