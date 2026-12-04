@@ -30,6 +30,10 @@ def supervise(mode):
             print("server already supervised")
             return 0 if mode != "--serve" else 1
         command = ["mono", "SurtBot.exe", "serve"]
+        # claude 2026-12-04: macOS SIP가 /bin/bash를 거치며 DYLD_* 환경변수를 지워 mono가 libgdiplus를 못 찾음
+        # (18:41 프레임 저장 중 GDIPlus DllNotFound로 run stopped). 여기서 직접 다시 넣는다.
+        if os.path.exists("/opt/homebrew/lib/libgdiplus.dylib"):
+            os.environ["DYLD_FALLBACK_LIBRARY_PATH"] = "/opt/homebrew/lib:" + os.environ.get("DYLD_FALLBACK_LIBRARY_PATH", "/usr/local/lib:/usr/lib")
         if mode == "--serve":
             status = subprocess.call(command)
         else:
