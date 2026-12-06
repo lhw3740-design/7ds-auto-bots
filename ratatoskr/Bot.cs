@@ -146,7 +146,7 @@ namespace RatBot
         static int stumpQTurn = -1, stumpQ = 0, stumpQHp = 100;
         static bool p2CenterSeen = false, p2CenterDown = false;
         static int lastBossZ = -1;
-        static int bossSelFails = 0;   // consecutive failed boss-target confirmations (boss off the field)
+        static int bossSelFails = 0, f2Q = 0, f2QTurn = -1;   // consecutive failed boss-target confirmations (boss off the field)
         static int bleedTurn = -1, atTargetPhase = 0, waitStreak = 0, keepLost = 0, jorMoves = 0, lastJorUltTurn = -1;
         static Act Decide(Scene sc)
         {
@@ -219,6 +219,34 @@ namespace RatBot
                 // Jor ult (no stump needed). P3: the user broke the centre stump, the boss came back and the floor was won
                 // (recording w_0383~0421). Each give-up costs 30 stamina and counts as a fail.
                 if (centerGone >= 2 && false) { Act rr = new Act(); rr.Kind = "RESTART"; rr.Why = "F2 center stump gone"; return rr; }
+                // user 2026-12-06: F2P2 = break the RIGHT pillar, then fire the Jor ult (moves the boss) - got through
+                // before the food poisoning piled up. Right pillar: Odin single first (one card kills a P1/P2 pillar,
+                // user-confirmed on F3P1), stop queuing once the kill is queued so nothing spills elsewhere.
+                if (Phase == 2)
+                {
+                    bool rKillQueued = f2QTurn == turn && f2Q >= (sc.PillarHp[2] < 0 ? 100 : sc.PillarHp[2]);
+                    if (sc.Stump[2] && sc.Boss != 2 && !rKillQueued)
+                    {
+                        c = Pick(sc, new string[] { "ODIN_S1" });
+                        if (c == null) c = Pick(sc, new string[] { "GAW_S1", "TYR_S1", "TYR_S2", "JOR_S1" });
+                        if (c != null)
+                        {
+                            if (f2QTurn != turn) { f2QTurn = turn; f2Q = 0; }
+                            f2Q += c.Lab == "ODIN_S1" ? 150 : c.Lab == "JOR_S1" ? 25 : c.Stars >= 3 ? 115 : c.Stars == 2 ? 85 : 58;
+                            return CardAct(c, 2, false, "F2P2 kill right pillar (queued " + f2Q + ")");
+                        }
+                    }
+                    if ((!sc.Stump[2] || rKillQueued) && sc.Boss != 1 && moveUltTurn != turn)
+                    {
+                        c = Pick(sc, new string[] { "ULTJ" });
+                        if (c != null) { moveUltTurn = turn; return CardAct(c, sc.Boss, true, "F2P2 right pillar down -> jor ult"); }
+                    }
+                    if (moveUltTurn == turn && sc.Slots > 0)
+                    {
+                        c = Pick(sc, new string[] { "JOR_S1" });   // user: Jor S1 right after the ult refills 2 pips
+                        if (c != null && sc.Boss >= 0) return CardAct(c, sc.Boss, true, "F2P2 after jor ult: jor S1 refill");
+                    }
+                }
                 if (sc.Boss == 1)
                 {
                     if (sidesAlive)
