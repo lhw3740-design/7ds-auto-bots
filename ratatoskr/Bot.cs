@@ -373,6 +373,14 @@ namespace RatBot
                 atTargetPhase = Phase;
                 int st = -1;
                 for (int z = 0; z < 3; z++) if (sc.Stump[z] && z != T) st = z;
+                // user 2026-12-06: P3, once the boss is on the RIGHT, spend the whole turn on the CENTRE pillar - ults and
+                // attack cards (not Jor: too weak), 4 of them, no card moves. P3 pillars cap each hit (~40%), so it takes
+                // several cards; anything less leaves a chance the boss walks back to the centre and the run is lost.
+                if (Phase == 3 && sc.Stump[1])
+                {
+                    c = Pick(sc, new string[] { "ULTX", "ODIN_S1", "GAW_S1", "TYR_S1", "TYR_S2", "ODIN_S2", "GAW_S2" });
+                    if (c != null) return CardAct(c, 1, false, "F3P3 boss on right -> all-in on centre pillar");
+                }
                 // gamewith: on floor 3 an ult makes the boss jump to a RANDOM spot -> no ults once it is in place
                 c = Pick(sc, Phase == 1 ? new string[] { "ULTX", "ODIN_S2", "GAW_S2" } : new string[] { "ODIN_S2", "GAW_S2", "ULTX" });   // user: P1 at target -> ults + Odin/Gawain AoE; never bleed at target (it walks the boss off)
                 if (c != null) return CardAct(c, T, true, "F3 atT aoe first");
