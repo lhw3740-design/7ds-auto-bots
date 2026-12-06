@@ -175,7 +175,7 @@ namespace RatBot
                     killTurnPhase = Phase;
                     string[] prefs = Phase == 1
                         ? new string[] { "GAW_S1", "ODIN_S1", "ODIN_S2", "GAW_S2", "TYR_S1", "TYR_S2", "JOR_S1", "ULTX" }
-                        : new string[] { "ODIN_S2", "GAW_S2", "ULTX", "JOR_S1" };   // ULTX: the Jor ult would move the boss off R again (live run 12-06)
+                        : new string[] { "ODIN_S2", "GAW_S2", "ULTX", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2", "JOR_S1" };   // 12-06 loop: P3 kill turn used 2 ults then merged the singles away -> phase not cleared, restart x2   // ULTX: the Jor ult would move the boss off R again (live run 12-06)
                     c = Pick(sc, prefs);
                     if (c != null) return CardAct(c, 2, true, "F1 kill");
                     return MoveAct(sc, null, "F1 kill no card");
@@ -638,7 +638,9 @@ namespace RatBot
                         if (keepLost >= 2) { Log.W("pillar to keep (" + Scene.ZoneName(keepZ) + ") is gone -> RESTART"); return "RESTART"; }
                     }
                     SaveSnap(im, "t" + turn);
-                    if (Floor == 1 && killTurnPhase == Phase && Phase != 2)
+                    // 12-06 loop: restarting here cost 2 fails in a row (one more = stop). If the boss is still on the right,
+                    // just hit it again this turn instead of giving up.
+                    if (Floor == 1 && killTurnPhase == Phase && Phase != 2 && sc.Boss != 2)
                     {
                         Log.W("kill turn did not clear phase -> RESTART needed");
                         return "RESTART";
