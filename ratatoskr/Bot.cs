@@ -630,10 +630,15 @@ namespace RatBot
                         A.Tap(540, 1320); Log.W("  odin ability used"); lastTouch = DateTime.Now; Thread.Sleep(1800);
                         Img ia = Grab(); if (ia != null) SaveSnap(ia, "odin");
                     }
-                    if (Floor == 3 && Phase != 2)
+                    // user 2026-12-06: when the pillar that must survive is broken, give up and retry at once (the bot used to
+                    // keep shuffling cards for many turns). F3: keep R in P1/P3, L in P2 (boss target spots).
+                    // F2 P1/P2: keep the centre (boss must come back to it; live run: centre broken in P2 -> endless card moves).
+                    // F2 P3 left out: the user broke the centre there while the boss was gone and still won (recording w_0383~0421).
+                    if (Floor == 3 || (Floor == 2 && Phase != 3))
                     {
-                        int keepZ = 2;
-                        bool lost = sc.Boss >= 0 && sc.Boss != keepZ && (!sc.Stump[keepZ] || (sc.PillarHp[keepZ] >= 0 && sc.PillarHp[keepZ] <= 3));
+                        int keepZ = Floor == 2 ? 1 : Phase == 2 ? 0 : 2;
+                        // only on a confident boss read (body seen): a missing fruit used to read as a wrong zone
+                        bool lost = sc.Boss >= 0 && sc.BossX > 0 && sc.Boss != keepZ && (!sc.Stump[keepZ] || (sc.PillarHp[keepZ] >= 0 && sc.PillarHp[keepZ] <= 3));
                         keepLost = lost ? keepLost + 1 : 0;
                         if (keepLost >= 2) { Log.W("pillar to keep (" + Scene.ZoneName(keepZ) + ") is gone -> RESTART"); return "RESTART"; }
                     }
