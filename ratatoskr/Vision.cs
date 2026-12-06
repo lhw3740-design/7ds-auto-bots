@@ -62,7 +62,8 @@ namespace RatBot
 
     public partial class Program
     {
-        static readonly int[] HandX = { 140, 272, 391, 510, 629, 748, 867, 986 };
+        // 2026-12-06 mac (BlueStacks Air) recording: card 0 centre is x=158 (Windows build used 140)
+        static readonly int[] HandX = { 158, 272, 391, 510, 629, 748, 867, 986 };
         const int HandY = 1760;
         static readonly int[] ZoneX = { 260, 460, 665 };
         static readonly int[][] ZoneRange = { new int[] { 170, 350 }, new int[] { 370, 550 }, new int[] { 570, 760 } };
@@ -100,8 +101,8 @@ namespace RatBot
                 int tot = hb + hpu + hr;
                 if (tot > 300) sc.HpPct = (hb > 0 ? hb : hpu > 0 ? hpu : hr) * 100 / tot;
             }
-            int ayel = CountPix(im, 770, 10, 900, 120, delegate (int r, int g, int b) { return r > 220 && g > 170 && b < 110; });
-            int aorg = CountPix(im, 770, 10, 900, 120, delegate (int r, int g, int b) { return r > 200 && g > 80 && g < 170 && b < 60; });
+            int ayel = CountPix(im, 785, 10, 875, 110, delegate (int r, int g, int b) { return r > 220 && g > 170 && b < 110; });
+            int aorg = CountPix(im, 785, 10, 875, 110, delegate (int r, int g, int b) { return r > 200 && g > 80 && g < 170 && b < 60; });
             sc.AutoOn = ayel > 150 || aorg > 1000;
             for (int k = 0; k < 8; k++) sc.Hand[k] = ClassifyCard(im, k);
             int[][] barR = { new int[] { 190, 360 }, new int[] { 360, 560 }, new int[] { 570, 750 } };
@@ -206,7 +207,13 @@ namespace RatBot
             double[] v = Resample(im, x - 46, 1680, 92, 150, 12, 18, false);
             c.Bright = Mean(v);
             int purple = CountPix(im, x - 58, 1660, x + 58, 1890, delegate (int r, int g, int b) { return b > r + 25 && b > 140; });
-            c.Ult = purple > 0.04 * 116 * 230;
+            // 2026-12-06 mac live run: a neighbouring ult's purple lightning frame spills over normal cards and made
+            // them read as ULT (hand "unstable", wrong taps). Normal cards have a dark brown star plate at the bottom
+            // (>1000 px here, sealed ~2900), ult cards a silver plate with a gem (<500 px) -> require the silver plate.
+            int brownPlate = CountPix(im, x - 35, 1840, x + 35, 1885, delegate (int r, int g, int b) { return r < 110 && g < 90 && b < 70; });
+            int silverPlate = CountPix(im, x - 35, 1840, x + 35, 1885, delegate (int r, int g, int b) { return r > 150 && g > 140 && b > 180; });
+            // dimmed screen (turn animation): the ult frame's purple drops under the threshold but the silver plate stays
+            c.Ult = brownPlate < 700 && (purple > 0.04 * 116 * 230 || silverPlate > 150);
             double bestD;
             string bestL = MatchCardTemplate(v, c.Bright, out bestD);
             c.Dist = bestD;
@@ -218,7 +225,7 @@ namespace RatBot
                 int teal = CountPix(im, x - 40, 1690, x + 40, 1830, delegate (int r, int g, int b) { return g > r + 10 && b > r; });
                 int gold = CountPix(im, x - 40, 1690, x + 40, 1830, delegate (int r, int g, int b) { return r > 180 && g > 150 && b < 120; });
                 c.Mag = gold;
-                c.JorUlt = teal > 0.15 * 80 * 140 && gold < 300;
+                c.JorUlt = teal > 0.30 * 80 * 140 && gold < 300;   // mac: Jor ~5000 teal px, the grey-gold ult ~1900-2900 (its gold vanishes on a dimmed screen)
                 c.Dark = false; // bright purple frame only shows when the ult is usable
             }
             else if (bestD < 0.42) c.Lab = bestL;

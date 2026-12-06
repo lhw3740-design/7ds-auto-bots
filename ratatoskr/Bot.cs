@@ -146,6 +146,7 @@ namespace RatBot
         static int stumpQTurn = -1, stumpQ = 0, stumpQHp = 100;
         static bool p2CenterSeen = false, p2CenterDown = false;
         static int lastBossZ = -1;
+        static int bossSelFails = 0;   // consecutive failed boss-target confirmations (boss off the field)
         static int bleedTurn = -1, atTargetPhase = 0, waitStreak = 0, keepLost = 0, jorMoves = 0, lastJorUltTurn = -1;
         static Act Decide(Scene sc)
         {
@@ -173,14 +174,18 @@ namespace RatBot
                 {
                     killTurnPhase = Phase;
                     string[] prefs = Phase == 1
-                        ? new string[] { "GAW_S1", "ODIN_S1", "ODIN_S2", "GAW_S2", "TYR_S1", "TYR_S2", "JOR_S1", "ULT" }
-                        : new string[] { "ODIN_S2", "GAW_S2", "ULT", "JOR_S1" };
+                        ? new string[] { "GAW_S1", "ODIN_S1", "ODIN_S2", "GAW_S2", "TYR_S1", "TYR_S2", "JOR_S1", "ULTX" }
+                        : new string[] { "ODIN_S2", "GAW_S2", "ULTX", "JOR_S1" };   // ULTX: the Jor ult would move the boss off R again (live run 12-06)
                     c = Pick(sc, prefs);
                     if (c != null) return CardAct(c, 2, true, "F1 kill");
                     return MoveAct(sc, null, "F1 kill no card");
                 }
                 c = Pick(sc, new string[] { "JOR_S2" });
                 if (c != null) return CardAct(c, -1, false, "F1 bleed->R");
+                // 2026-12-06 mac live run: no bleed card for 12 turns in F1P3 -> burned cards while holding 2 Jor ults.
+                // The user's own play (recording w_0094~) moved the boss with the Jor ult instead (random move) - do that first.
+                c = Pick(sc, new string[] { "ULTJ" });
+                if (c != null) return CardAct(c, sc.Boss, true, "F1 no bleed: jor ult to move boss");
                 // skills sealed (dark cards): playing a sealed normal skill only adds 1 ult pip and discards
                 // the card, so burn them to dig for the bleed card. Never sealed ults (gauge isn't spent, card returns).
                 c = LockedBurn(sc);
@@ -191,10 +196,29 @@ namespace RatBot
             {
                 string[] aoe = { "ULT", "ODIN_S2", "GAW_S2" };
                 string[] sing = { "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2", "JOR_S1" };
-                if (sc.Boss < 0) return MoveAct(sc, "JOR", "F2 hidden");
+                // 2026-12-06 mac live run (F2P3): the boss vanished from the field; "the zone without an HP bar" made it
+                // read as boss=L and the bot retried targeting an empty spot forever. The user's play (recording w_0383~0401):
+                // while the boss is gone, hit the remaining stump(s) until it comes back.
+                if (sc.BossX <= 0 && bossSelFails >= 2) sc.Boss = -1;
+                if (sc.Boss < 0)
+                {
+                    int st = sc.Stump[1] ? 1 : sc.Stump[2] ? 2 : sc.Stump[0] ? 0 : -1;
+                    if (st >= 0)
+                    {
+                        c = Pick(sc, sing);
+                        if (c != null) return CardAct(c, st, false, "F2 boss gone: single on stump " + Scene.ZoneName(st));
+                    }
+                    return MoveAct(sc, "JOR", "F2 hidden");
+                }
                 bool sidesAlive = sc.Stump[0] || sc.Stump[2];
-                if (sc.Boss != 1 && !sc.Stump[1]) { if (centerGoneTurn != turn) { centerGoneTurn = turn; centerGone++; } } else centerGone = 0;
-                if (centerGone >= 2) { Act rr = new Act(); rr.Kind = "RESTART"; rr.Why = "F2 center stump gone"; return rr; }
+                // 2026-12-06 mac live run: gave up a fine F2P3 (boss really at C) on a read where the fruit wasn't found
+                // and the dying L pillar's empty bar made "boss=L". Only count it when the boss body itself was seen.
+                if (sc.Boss != 1 && !sc.Stump[1] && sc.BossX > 0) { if (centerGoneTurn != turn) { centerGoneTurn = turn; centerGone++; } } else if (sc.BossX > 0) centerGone = 0;
+                // disabled 2026-12-06 (mac live run): gave up 3 times on floors that were fine. P2: the centre stump is gone
+                // whenever the boss walks off the centre after the sides fell, yet it can still be moved back there with the
+                // Jor ult (no stump needed). P3: the user broke the centre stump, the boss came back and the floor was won
+                // (recording w_0383~0421). Each give-up costs 30 stamina and counts as a fail.
+                if (centerGone >= 2 && false) { Act rr = new Act(); rr.Kind = "RESTART"; rr.Why = "F2 center stump gone"; return rr; }
                 if (sc.Boss == 1)
                 {
                     if (sidesAlive)
@@ -215,6 +239,13 @@ namespace RatBot
                 {
                     c = Pick(sc, sing);
                     if (c != null) return CardAct(c, other, false, "F2 kill side stump " + Scene.ZoneName(other));
+                }
+                // 2026-12-06 mac live run (F2P3): boss on a side spot, every stump gone, no shield, ~70% hp - the bot only
+                // shuffled Jor cards for 5+ turns. With no stump left to break, hit the boss itself (ults except Jor's, AoE, singles).
+                if (Phase == 3 && !sc.Stump[0] && !sc.Stump[1] && !sc.Stump[2] && sc.Boss >= 0)
+                {
+                    c = Pick(sc, new string[] { "ULTX", "ODIN_S2", "GAW_S2", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" });
+                    if (c != null) return CardAct(c, sc.Boss, true, "F2P3 no stumps left: hit boss " + Scene.ZoneName(sc.Boss));
                 }
                 if (moveUltTurn == turn) return MoveAct(sc, null, "after move-ult");
                 c = Pick(sc, new string[] { "ULTJ" });
@@ -349,6 +380,13 @@ namespace RatBot
             if (moveUltTurn == turn)
             {
                 // user: don't waste the rest of the ult turn - keep hitting the boss with singles unless it is nearly dead
+                // user (2026-12-06 play): right after the Jor ult, use JOR_S1 at once - its passive refills 2 pips,
+                // so the next relocating ult comes sooner. Overrides "keep the last Jor card" on this turn.
+                if (sc.Slots > 0)
+                {
+                    c = Pick(sc, new string[] { "JOR_S1" });
+                    if (c != null && sc.Boss >= 0) return CardAct(c, sc.Boss, true, "after move-ult: jor S1 to refill gauge");
+                }
                 if (sc.Boss >= 0 && (sc.HpPct < 0 || sc.HpPct >= 20) && sc.Slots > 0)
                 {
                     c = Pick(sc, Diverse(JorCards(sc) >= 2 ? new string[] { "JOR_S1", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" } : new string[] { "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" }));
@@ -594,8 +632,9 @@ namespace RatBot
                     {
                         Img icf = Grab();
                         ok = icf != null && See(icf).Sel == a.Target;
-                        if (!ok) { Log.W("  could not confirm target " + Scene.ZoneName(a.Target) + " -> skip card"); if (icf != null) SaveSnap(icf, "selfail"); Thread.Sleep(800); continue; }
+                        if (!ok) { if (a.TargetBoss) bossSelFails++; Log.W("  could not confirm target " + Scene.ZoneName(a.Target) + " -> skip card" + (a.TargetBoss ? " (boss fails " + bossSelFails + ")" : "")); if (icf != null) SaveSnap(icf, "selfail"); Thread.Sleep(800); continue; }
                     }
+                    if (a.TargetBoss) bossSelFails = 0;
                     curSel = a.TargetBoss ? "B" : "S" + a.Target;
                 }
                 if (a.Kind == "CARD" && sc.Hand[a.Slot] != null && !sc.Hand[a.Slot].Ult)
