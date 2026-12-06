@@ -355,11 +355,17 @@ namespace RatBot
             }
             if (O >= 0 && O <= 2 && sc.Stump[O] && !stumpKillQueued)
             {
-                c = Pick(sc, ((sc.JorGauge >= 3 && sc.JorGauge < 5) || JorCards(sc) >= 2) ? new string[] { "JOR_S1", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" } : new string[] { "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" });
+                // user 2026-12-06: in F3P1 one Odin single kills the side pillar by itself -> use Odin first (P1/P2, no cap),
+                // so the kill is queued in one card and nothing spills onto the pillar we keep (3 give-ups on the mac run:
+                // GAW_S1 + ODIN_S1 both on L, L died to the first, the second auto-targeted R)
+                c = Phase < 3 ? Pick(sc, new string[] { "ODIN_S1" }) : null;
+                if (c == null) c = Pick(sc, ((sc.JorGauge >= 3 && sc.JorGauge < 5) || JorCards(sc) >= 2) ? new string[] { "JOR_S1", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" } : new string[] { "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" });
                 if (c != null)
                 {
                     if (stumpQTurn != turn) { stumpQTurn = turn; stumpQ = 0; stumpQHp = sc.PillarHp[O] < 0 ? 100 : sc.PillarHp[O]; }
                     int dq = c.Stars >= 3 ? 115 : c.Stars == 2 ? 85 : 58;   // log: one 1-star single takes ~60-70% of a P1/P2 pillar
+                    if (c.Lab == "ODIN_S1") dq = 150;   // user: one Odin single = pillar dead (P1)
+                    if (c.Lab == "JOR_S1") dq = 25;     // mac run 12-06: Jor S1 took only 98% -> 75%
                     if (Phase == 3) dq = Math.Min(dq, 40);   // user: P3 pillars cap each hit at ~40%
                     stumpQ += dq;
                     return CardAct(c, O, false, "F3 kill other stump " + Scene.ZoneName(O) + " (queued " + stumpQ + "/" + stumpQHp + ")");
