@@ -295,6 +295,33 @@ namespace RatBot
                 if (sc.BossX > 0 && sc.Boss >= 0) lastBossZ = sc.Boss;
                 else if (lastBossZ >= 0 && sc.Boss >= 0) sc.Boss = lastBossZ;
                 if (sc.Boss < 0) { lastBossZ = -1; return MoveAct(sc, "JOR", "F3P2 hidden"); }
+                // user 2026-12-06 (said "2층" first, meant 3층 - corrected while watching the bot): P2 = break the RIGHT
+                // pillar (Odin single first: one card kills it), then fire the Jor ult; Jor S1 right after the ult.
+                // Got through before the food poisoning piled up.
+                {
+                    bool rq = f2QTurn == turn && f2Q >= (sc.PillarHp[2] < 0 ? 100 : sc.PillarHp[2]);
+                    if (sc.Stump[2] && sc.Boss != 2 && !rq)
+                    {
+                        c = Pick(sc, new string[] { "ODIN_S1" });
+                        if (c == null) c = Pick(sc, new string[] { "GAW_S1", "TYR_S1", "TYR_S2", "JOR_S1" });
+                        if (c != null)
+                        {
+                            if (f2QTurn != turn) { f2QTurn = turn; f2Q = 0; }
+                            f2Q += c.Lab == "ODIN_S1" ? 150 : c.Lab == "JOR_S1" ? 25 : c.Stars >= 3 ? 115 : c.Stars == 2 ? 85 : 58;
+                            return CardAct(c, 2, false, "F3P2 kill right pillar (queued " + f2Q + ")");
+                        }
+                    }
+                    if ((!sc.Stump[2] || rq || sc.Boss == 2) && sc.Boss != 0 && moveUltTurn != turn)
+                    {
+                        c = Pick(sc, new string[] { "ULTJ" });
+                        if (c != null) { moveUltTurn = turn; lastJorUltTurn = turn; jorMoves = 0; lastBossZ = -1; return CardAct(c, sc.Boss, true, "F3P2 right pillar down -> jor ult"); }
+                    }
+                    if (moveUltTurn == turn && sc.Slots > 0)
+                    {
+                        c = Pick(sc, new string[] { "JOR_S1" });
+                        if (c != null) return CardAct(c, sc.Boss, true, "F3P2 after jor ult: jor S1 refill");
+                    }
+                }
                 if (sc.Boss == 0)   // LEFT is the goal (right = boss stacks +10% stats & heals every turn)
                 {
                     atTargetPhase = Phase;
@@ -358,6 +385,13 @@ namespace RatBot
                 c = Pick(sc, new string[] { "ULTX", "ODIN_S2", "GAW_S2", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2", "JOR_S1" });
                 if (c != null) return CardAct(c, T, true, "F3 atT kill boss");
                 return MoveAct(sc, null, "F3 atT no card");
+            }
+            // user 2026-12-06 (watching F3P1: boss at centre, Jor ult only came on turn 3): charge Jor first - JOR_S1
+            // on the boss gives 2 pips at once, so play it before bleeding/moving whenever her ult isn't in hand yet
+            if (Pick(sc, new string[] { "ULTJ" }) == null && sc.JorGauge < 5 && moveUltTurn != turn && sc.Boss >= 0)
+            {
+                c = Pick(sc, new string[] { "JOR_S1" });
+                if (c != null) { jorMoves = 0; return CardAct(c, sc.Boss, true, "F3 jor S1 first to charge ult (" + sc.JorGauge + "/5)"); }
             }
             // user: bleed (Jor S2, weak AoE) is fine to cycle the hand while the pillar we keep is >= half hp
             if (JorCards(sc) >= 2 && bleedTurn != turn && moveUltTurn != turn && sc.PillarHp[T] >= 50)   // user: only the LAST Jor card must be kept for moving
