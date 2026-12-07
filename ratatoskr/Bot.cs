@@ -545,7 +545,7 @@ namespace RatBot
             Floor = floor; Phase = startPhase; startPhase = 1; aoeCount = 0; centerGone = 0; centerGoneTurn = -1; moveUltTurn = -1; atTargetPhase = 0; p2CenterSeen = false; p2CenterDown = false; lastBossZ = -1; keepLost = 0; jorMoves = 0; lastJorUltTurn = -1; bleedTurn = -1; curSel = presetSel; presetSel = ""; killTurnPhase = -1; turn = 0; phaseRef = null;
             lastTargetTurn = -1; failTap.Clear(); stumpQTurn = -1;
             int prevSlots = 0, zeroReads = 2, phaseVotes = 0, noBattle = 0, lockedReads = 0;
-            bool seenBattle = false, seenHud = false; int unstable = 0, autoReads = 0, autoOnReads = 0;
+            bool seenBattle = false, seenHud = false; int unstable = 0, autoReads = 0, autoOnReads = 0, autoOffReads = 0, autoTaps = 0; DateTime lastAutoTap = DateTime.MinValue;
             Log.W("=== FIGHT floor " + floor + " phase " + Phase);
             DateTime lastTouch = DateTime.Now, fightStart = DateTime.Now;
             while (!stopAuto)
@@ -569,9 +569,25 @@ namespace RatBot
                 }
                 noBattle = 0; seenHud = true;
                 // 2026-12-07 loss x3 (16:16 run): the game's AUTO was ON - the game played the cards itself, the bot's taps never
-                // registered and floor 1 was lost three times. Rule: the bot never touches AUTO -> stop and tell the user.
-                autoOnReads = sc.AutoOn ? autoOnReads + 1 : 0;
-                if (autoOnReads >= 3) { Log.W("AUTO is ON (game auto-play) - turn it off by hand; the bot does not touch AUTO -> stop"); SaveSnap(im, "autoon"); stopAuto = true; return "STOP"; }
+                // registered and floor 1 was lost three times.
+                // user 2026-12-07 (ratatoskr only): "auto 끄는 기능도 넣어줘" -> after 3 consecutive AUTO-ON battle reads, tap the
+                // AUTO button once, then wait for 2 consecutive OFF reads before any card input. Never tap while it reads OFF.
+                // Max 3 taps (>= 5 s apart); still ON after that -> stop.
+                if (sc.AutoOn)
+                {
+                    autoOnReads++; autoOffReads = 0;
+                    if (autoOnReads >= 3 && (DateTime.Now - lastAutoTap).TotalSeconds >= 5)
+                    {
+                        if (autoTaps >= 3) { Log.W("AUTO still ON after 3 taps -> stop"); SaveSnap(im, "autoon"); stopAuto = true; return "STOP"; }
+                        autoTaps++; lastAutoTap = DateTime.Now; autoOnReads = 0;
+                        Log.W("  AUTO is ON (3 reads) -> tap AUTO to turn it off (try " + autoTaps + ")"); SaveSnap(im, "autoon");
+                        A.Tap(830, 55); lastTouch = DateTime.Now;
+                    }
+                    Thread.Sleep(900);
+                    continue;   // no card input while AUTO reads ON
+                }
+                autoOnReads = 0;
+                if (autoTaps > 0 && autoOffReads < 2) { autoOffReads++; if (autoOffReads == 2) Log.W("  AUTO off confirmed -> resume cards"); Thread.Sleep(600); continue; }
                 if (sc.Slots > 0) seenBattle = true;
                 if (sc.Slots == 0)
                 {
