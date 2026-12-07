@@ -347,7 +347,8 @@ namespace RatBot
                 {
                     c = Pick(sc, new string[] { "JOR_S1" });
                     if (c != null) return CardAct(c, bz, true, "F3P2 use jor S1 (jor cards " + JorCards(sc) + ", gauge " + sc.JorGauge + ")");
-                    if (JorCards(sc) >= 2 && moveUltTurn != turn) { c = Pick(sc, new string[] { "JOR_S2" }); if (c != null) return CardAct(c, -1, false, "F3P2 use jor bleed (cycle)"); }
+                    // user 2026-12-07: no bleed in F3P2 - it is an AoE and chipped the LEFT pillar we must keep (98% -> 57%)
+                    if (false && JorCards(sc) >= 2 && moveUltTurn != turn) { c = Pick(sc, new string[] { "JOR_S2" }); if (c != null) return CardAct(c, -1, false, "F3P2 use jor bleed (cycle)"); }
                 }
                 // user: charge Jor's ult by moving her cards (each move = 1 pip); singles only to make room.
                 // a full hand draws nothing, so once the gauge is nearly full spend ONE single to free a slot
@@ -356,7 +357,7 @@ namespace RatBot
                     c = Pick(sc, Diverse(new string[] { "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2" }));
                     if (c != null) { p2FreeTurn = turn; return CardAct(c, bz, true, "F3P2 free a slot for jor ult (single on boss)"); }
                     Card w = null;
-                    foreach (Card h in sc.Hand) if (Usable(h) && !h.Ult && !(h.Lab.StartsWith("JOR") && JorCards(sc) <= 1) && (w == null || h.Stars < w.Stars)) w = h;
+                    foreach (Card h in sc.Hand) if (Usable(h) && !h.Ult && h.Lab != "JOR_S2" && h.Lab != "ODIN_S2" && h.Lab != "GAW_S2" && !(h.Lab.StartsWith("JOR") && JorCards(sc) <= 1) && (w == null || h.Stars < w.Stars)) w = h;   // no AoE/bleed: they hit the left pillar too
                     if (w != null) { p2FreeTurn = turn; return CardAct(w, w.Lab.EndsWith("S2") && !w.Lab.StartsWith("TYR") ? -1 : bz, !(w.Lab.EndsWith("S2") && !w.Lab.StartsWith("TYR")), "F3P2 free a slot for jor ult"); }
                 }
                 Act js2 = JorStep(sc, "F3P2 charge jor");
