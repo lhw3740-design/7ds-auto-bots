@@ -365,7 +365,12 @@ namespace RatBot
                     healedThisTurn = true;
                     return CardTap(nu, "slot" + (s + 1) + " PARTY DEBUFFED (red=" + sc.RedDebuff + ") <- NASIENS ULT (cleanse+immunity)");
                 }
-                SurtCard heal = Best(hand, SkillType.Heal, null);
+                // 실전 2026-12-07 17:51: 회복 지정 칸이 있는데 하나뿐인 회복 카드를 일반 칸 해제에 써 버려 지정 칸을 닫음.
+                // 회복 카드가 지정 칸 수보다 많지 않으면 여기서 쓰지 않는다 → 그 카드는 회복 지정 칸에 들어가 해제도 같이 된다.
+                int healMarkers = 0, healCards = 0;
+                for (int j = 0; j < 4; j++) if (sc.Slot[j] == SlotKind.Marker && sc.SlotType[j] == SkillType.Heal) healMarkers++;
+                foreach (SurtCard c in hand) if (c.Type == SkillType.Heal && !c.Sealed) healCards++;
+                SurtCard heal = healCards > healMarkers ? Best(hand, SkillType.Heal, null) : null;
                 if (heal != null)
                 {
                     healedThisTurn = true;
