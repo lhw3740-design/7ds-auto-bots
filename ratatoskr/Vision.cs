@@ -101,9 +101,10 @@ namespace RatBot
                 int tot = hb + hpu + hr;
                 if (tot > 300) sc.HpPct = (hb > 0 ? hb : hpu > 0 ? hpu : hr) * 100 / tot;
             }
-            int ayel = CountPix(im, 785, 10, 875, 110, delegate (int r, int g, int b) { return r > 220 && g > 170 && b < 110; });
-            int aorg = CountPix(im, 785, 10, 875, 110, delegate (int r, int g, int b) { return r > 200 && g > 80 && g < 170 && b < 60; });
-            sc.AutoOn = ayel > 150 || aorg > 1000;
+            // 2026-12-07: the old wide box also caught the X3 button's gold rim (AUTO "ON" on 1/3 of reads while it was off).
+            // AUTO on = gold rim on the AUTO button's own left edge (x 780-815): on 62~245 px, off 0~13 px (frames a0180~a0191 vs 12-06).
+            int arim = CountPix(im, 780, 15, 815, 100, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 90; });
+            sc.AutoOn = arim > 40;
             for (int k = 0; k < 8; k++) sc.Hand[k] = ClassifyCard(im, k);
             int[][] barR = { new int[] { 190, 360 }, new int[] { 360, 560 }, new int[] { 570, 750 } };
             int nb = 0, miss = -1;
