@@ -3,5 +3,89 @@
 일곱 개의 대죄 GRAND CROSS 마수전 자동 전투 봇 모음 (BlueStacks + ADB + 이미지 인식, C#).
 
 - `ratatoskr/` — 라타토스크 1~3층 루프 봇
+- `surt/` — 수르트 & 태초의 불꽃 1층 반복 봇
 - `docs/bosses.md` — 보스별 기믹·공략 정리
 - 작업 규칙과 로드맵: `CLAUDE.md`
+
+## 시작 전 (공통)
+
+- BlueStacks Air: 디스플레이 **세로 1080×1920**, 설정 → 고급 → **Android Debug Bridge 켜기**.
+- `brew install mono android-platform-tools` (한 번만).
+- 명령은 **각 봇 폴더 안에서** 실행한다 (`cd ratatoskr` / `cd surt`).
+- 진행 상황: `tail -f log.txt` (턴마다 인식 결과·행동·이유). 명령 응답은 `out.txt`.
+- 봇은 한 번에 하나만 돌린다(게임 화면이 하나뿐). 다른 봇을 켜기 전에 돌던 봇을 `./stop_bot.sh quit`.
+- AUTO는 꺼 두고 시작. 구매·다이아는 쓰지 않고 무료 행동력 물약만 쓴다. 한 층에서 3번 연속 지면 멈춘다.
+
+---
+
+## 라타토스크 (`ratatoskr/`) — 1~3층 루프
+
+덱: 오딘·가웨인·요르문간드·티르. 3층 클리어 → 자동 초기화 → 파티 등록 → 다음 회차.
+
+| 명령 | 동작 |
+|---|---|
+| `./start_bot.sh 3 0 1` | **층 목록 화면에서 시작**, 3회 반복. 서버가 없으면 빌드·실행까지 한다 |
+| `./start_bot.sh 3 2 1` | 이미 **2층 전투 중(1페이즈)**에서 이어서 시작 (인자: 횟수 층 페이즈) |
+| `./start_bot.sh 2 2 0` | 2층 **층 목록**에서 2층부터 입장 (페이즈 0 = 목록 화면, 물약 안 씀) |
+| `./stop_bot.sh` | 진행 정지 (서버는 대기 상태로 남음) |
+| `./stop_bot.sh quit` | 서버까지 완전 종료 |
+| `./dev_serve.sh` | 빌드 + 서버 새로 시작 (진행 기록 `run.state`는 지움). 코드 수정 후 |
+| `./dev_serve.sh recover` | 빌드 + 진행 중이던 회차를 `run.state`에서 이어서 |
+| `./recover_bot.sh` | 감시기까지 꺼졌을 때 `run.state`에서 이어서 다시 띄우기 |
+
+**자동 복구:** 서버는 launchd 작업(`com.7ds.ratatoskr`)으로 떠서 터미널을 닫아도 꺼지지 않는다.
+서버가 진행 중에 사라지면 감시기(`tools/supervise.sh`)가 같은 회차·층·페이즈·연패 수로 최대 3번 다시 띄운다
+(`log.txt`의 `supervise:` 줄). 정지·완료·3연패면 복구하지 않는다.
+
+**`cmd.txt` 직접 명령** (서버가 떠 있을 때, 마지막 줄이 `end`):
+```
+printf 'id 1\ndetect\nend\n' > cmd.txt     # 지금 화면 인식 결과 → out.txt
+printf 'id 2\nsnap 이름\nend\n' > cmd.txt   # 화면을 frames/이름.png로 저장
+printf 'id 3\nrun 3 0 1\nend\n' > cmd.txt   # start_bot.sh와 같은 run
+```
+그 밖에 `stop`, `quit`, `reload`(재빌드·재시작), `giveup`(전투 포기), `potion`, `tap x y`, `swipe x1 y1 x2 y2 [ms]`.
+
+**오프라인 테스트** (화면 없이 판단만):
+```
+RB_FP=3,2 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono RatBot.exe test frames/x.png   # 층,페이즈
+```
+
+**참고:** 루프마다 무료 물약 1개를 쓴다. 회차 사이 초기화 중에 멈췄다면 층 목록에서 직접 `초기화`를 누른 뒤 `./start_bot.sh N 0 1`.
+상세: `ratatoskr/CLAUDE.md`
+
+---
+
+## 수르트 & 태초의 불꽃 (`surt/`) — 1층 반복
+
+덱: 조커·퀸·바이올렛·나시엔스. 시작 화면은 1층 화살표가 있는 층 목록.
+
+| 명령 | 동작 |
+|---|---|
+| `./start_bot.sh 20 1` | 1층 20회 반복 (인자: 횟수, 최고 층 1~3). 생략하면 20회·1층. 서버가 없으면 빌드·실행까지 |
+| `./start_bot.sh 1 1` | 1층 1회만 |
+| `./stop_bot.sh` | 진행 정지 |
+| `./stop_bot.sh quit` | 서버 종료 |
+| `./dev_serve.sh` | 빌드 + 서버·감시기 새로 시작 |
+| `./recover_bot.sh` | 꺼진 봇을 `run.state`에서 이어서 (새로 빌드하지 않음, 회차·연패 유지) |
+| `./test_frames.sh` | 저장된 화면으로 오프라인 판정 테스트 |
+
+**`cmd.txt` 직접 명령:** `printf 'run 1 1 resume\nend\n' > cmd.txt` — 이미 1층 전투 안에 있을 때 한 회 이어서.
+
+**자동 복구:** 서버가 사라지고 `run.state`가 남아 있으면 감시기(`tools/supervise.py`)가 최대 3번 다시 띄운다.
+
+**오프라인 테스트:**
+```
+DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono SurtBot.exe test frames/x.png
+```
+상세: `surt/CLAUDE.md`
+
+---
+
+## 공통 도구 (`tools/`)
+
+| 명령 | 동작 |
+|---|---|
+| `tools/ar-dismiss.sh` | 직접 플레이할 때 "AR 설치" 안내창을 1초마다 자동으로 닫기 |
+
+**ADB 확인:** `/Applications/BlueStacks.app/Contents/MacOS/hd-adb -s 127.0.0.1:5555 shell echo hi`
+(포트가 다르면 `export RB_SERIAL=127.0.0.1:<포트>`)
