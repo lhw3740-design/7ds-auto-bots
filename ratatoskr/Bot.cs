@@ -148,7 +148,7 @@ namespace RatBot
         static bool p2CenterSeen = false, p2CenterDown = false;
         static int lastBossZ = -1;
         static int bossSelFails = 0, f2Q = 0, f2QTurn = -1;   // consecutive failed boss-target confirmations (boss off the field)
-        static int bleedTurn = -1, atTargetPhase = 0, waitStreak = 0, keepLost = 0, jorMoves = 0, lastJorUltTurn = -1;
+        static int bleedTurn = -1, atTargetPhase = 0, waitStreak = 0, keepLost = 0, keepLastHp = 100, jorMoves = 0, lastJorUltTurn = -1;
         static Act Decide(Scene sc)
         {
             Card c;
@@ -203,7 +203,8 @@ namespace RatBot
                 if (sc.BossX <= 0 && bossSelFails >= 2) sc.Boss = -1;
                 if (sc.Boss < 0)
                 {
-                    int st = sc.Stump[1] ? 1 : sc.Stump[2] ? 2 : sc.Stump[0] ? 0 : -1;
+                    // 12-07 23:16: in P1/P2 the centre is the pillar to KEEP - the boss-gone rule (made for P3) broke it with 4 singles
+                    int st = Phase == 3 ? (sc.Stump[1] ? 1 : sc.Stump[2] ? 2 : sc.Stump[0] ? 0 : -1) : (sc.Stump[2] ? 2 : sc.Stump[0] ? 0 : -1);
                     if (st >= 0)
                     {
                         c = Pick(sc, sing);
@@ -548,7 +549,8 @@ namespace RatBot
         static string Fight(int floor)
         {
             Floor = floor; Phase = startPhase; startPhase = 1; aoeCount = 0; centerGone = 0; centerGoneTurn = -1; moveUltTurn = -1; atTargetPhase = 0; p2CenterSeen = false; p2CenterDown = false; lastBossZ = -1; keepLost = 0; jorMoves = 0; lastJorUltTurn = -1; bleedTurn = -1; curSel = presetSel; presetSel = ""; killTurnPhase = -1; turn = 0; phaseRef = null;
-            lastTargetTurn = -1; failTap.Clear(); stumpQTurn = -1;
+            lastTargetTurn = -1; failTap.Clear(); stumpQTurn = -1; keepLastHp = 100;
+            f2Q = 0; f2QTurn = -1; bossSelFails = 0;   // 12-07 23:14: f2QTurn left over from the previous F2 fight (same turn no.) -> "right pillar kill already queued" -> skipped the P2 rule
             int prevSlots = 0, zeroReads = 2, phaseVotes = 0, noBattle = 0, lockedReads = 0;
             bool seenBattle = false, seenHud = false; int unstable = 0, autoReads = 0, autoOnReads = 0, autoOffReads = 0, autoTaps = 0; DateTime lastAutoTap = DateTime.MinValue;
             Log.W("=== FIGHT floor " + floor + " phase " + Phase);
@@ -632,7 +634,7 @@ namespace RatBot
                     if (pdx > Phase || fb)
                     {
                         curSel = ""; Phase = pdx > Phase ? pdx : Phase + 1;
-                        Log.W("PHASE -> " + Phase + (fb && pdx <= Phase ? " (fallback)" : "")); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase);
+                        Log.W("PHASE -> " + Phase + (fb && pdx <= Phase ? " (fallback)" : "")); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); keepLastHp = 100; keepLost = 0;
                     }
                 }
                 // new player turn: all 4 slots empty after a no-slot period
@@ -642,7 +644,7 @@ namespace RatBot
                     if (curSel.StartsWith("S") && !sc.Stump[curSel[1] - '0']) curSel = "";
                     if (curSel == "B" && sc.Boss < 0) curSel = "";
                     int pd = PhaseDigit(im);
-                    if (pd > Phase) { curSel = ""; Phase = pd; Log.W("PHASE -> " + Phase); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); }
+                    if (pd > Phase) { curSel = ""; Phase = pd; Log.W("PHASE -> " + Phase); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); keepLastHp = 100; keepLost = 0; }
                     if (moveUltTurn == turn - 1 && moveUltTurn >= 0)
                     {
                         // boss may still be landing after Jor's ult: its position read now is unreliable
@@ -666,6 +668,11 @@ namespace RatBot
                         int keepZ = Floor == 2 ? 1 : Phase == 2 ? 0 : 2;
                         // only on a confident boss read (body seen): a missing fruit used to read as a wrong zone
                         bool lost = sc.Boss >= 0 && sc.BossX > 0 && sc.Boss != keepZ && (!sc.Stump[keepZ] || (sc.PillarHp[keepZ] >= 0 && sc.PillarHp[keepZ] <= 3));
+                        // 12-07 23:16 (F2P2): centre hit down to 5% while the boss was gone, then gone for good - the boss read was
+                        // never confident 2 turns running (bxy=-1), so the rule above never fired. Also count it when the pillar was
+                        // last seen low (<=35%) and is now gone, unless the boss body is standing on it (it hides the stump).
+                        if (sc.Stump[keepZ] && sc.PillarHp[keepZ] >= 0) keepLastHp = sc.PillarHp[keepZ];
+                        if (!sc.Stump[keepZ] && sc.PillarHp[keepZ] < 0 && keepLastHp <= 35 && !(sc.Boss == keepZ && sc.BossX > 0)) lost = true;
                         keepLost = lost ? keepLost + 1 : 0;
                         if (keepLost >= 2) { Log.W("pillar to keep (" + Scene.ZoneName(keepZ) + ") is gone -> RESTART"); return "RESTART"; }
                     }
