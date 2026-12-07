@@ -104,7 +104,10 @@ namespace RatBot
             // 2026-12-07: the old wide box also caught the X3 button's gold rim (AUTO "ON" on 1/3 of reads while it was off).
             // AUTO on = gold rim on the AUTO button's own left edge (x 780-815): on 62~245 px, off 0~13 px (frames a0180~a0191 vs 12-06).
             int arim = CountPix(im, 780, 15, 815, 100, delegate (int r, int g, int b) { return r > 200 && g > 150 && b < 90; });
-            sc.AutoOn = arim > 40;
+            // 2026-12-07 18:15 false ON during an ult cinematic (HUD hidden) -> the bot tapped AUTO. Count it only while the
+            // pause button's dark body is on screen (HUD visible: ~1850 px, cinematic: 67 px).
+            int pauseBody = CountPix(im, 985, 35, 1050, 75, delegate (int r, int g, int b) { return r < 90 && g < 70 && b < 50; });
+            sc.AutoOn = arim > 40 && pauseBody > 1000;
             for (int k = 0; k < 8; k++) sc.Hand[k] = ClassifyCard(im, k);
             int[][] barR = { new int[] { 190, 360 }, new int[] { 360, 560 }, new int[] { 570, 750 } };
             int nb = 0, miss = -1;
