@@ -114,10 +114,11 @@ namespace RatBot
                 {
                     Card c = sc.Hand[i];
                     if (c == null || !c.Real || c.Ult || !c.Lab.StartsWith(preferHero)) continue;
-                    if (sc.Hand[i - 1] == null || !sc.Hand[i - 1].Real) continue;
+                    if (sc.Hand[i - 1] == null || !sc.Hand[i - 1].Real || sc.Hand[i - 1].Ult) continue;   // can't swap onto an ult card
+                    int ff; if (failTap.TryGetValue(i, out ff) && ff >= 2) continue;
                     a.Slot = i; a.To = i - 1; a.Why += " step " + c; return a;
                 }
-                if (sc.Hand[0] != null && sc.Hand[0].Real && !sc.Hand[0].Ult && sc.Hand[0].Lab.StartsWith(preferHero) && sc.Hand[1] != null && sc.Hand[1].Real)
+                if (sc.Hand[0] != null && sc.Hand[0].Real && !sc.Hand[0].Ult && sc.Hand[0].Lab.StartsWith(preferHero) && sc.Hand[1] != null && sc.Hand[1].Real && !sc.Hand[1].Ult)
                 { a.Slot = 0; a.To = 1; a.Why += " step " + sc.Hand[0]; return a; }
             }
             if (bi >= 0) { a.Slot = bj; a.To = bi; a.Why += " merge " + sc.Hand[bj]; return a; }
@@ -530,9 +531,12 @@ namespace RatBot
             {
                 Card c = sc.Hand[i];
                 if (c == null || !c.Real || c.Ult || c.Lab == null || !c.Lab.StartsWith("JOR")) continue;
+                // 2026-12-07 live F3P2: swiped a Jor card onto the Jor ULT card 440 times ("can't move that way").
+                // Only step onto a real non-ult card, and give up on a card whose moves failed twice this turn.
+                int ff; if (failTap.TryGetValue(i, out ff) && ff >= 2) continue;
                 int to = -1;
-                if (i > 0 && sc.Hand[i - 1] != null && sc.Hand[i - 1].Lab != "EMPTY") to = i - 1;
-                else if (i < 7 && sc.Hand[i + 1] != null && sc.Hand[i + 1].Lab != "EMPTY") to = i + 1;
+                if (i > 0 && sc.Hand[i - 1] != null && sc.Hand[i - 1].Real && !sc.Hand[i - 1].Ult) to = i - 1;
+                else if (i < 7 && sc.Hand[i + 1] != null && sc.Hand[i + 1].Real && !sc.Hand[i + 1].Ult) to = i + 1;
                 if (to < 0) continue;
                 Act m = new Act(); m.Kind = "MOVE"; m.Slot = i; m.To = to; m.Why = why + " step " + c; return m;
             }
@@ -763,6 +767,9 @@ namespace RatBot
                 {
                     int f; failTap.TryGetValue(a.Slot, out f); failTap[a.Slot] = f + 1;
                     Log.W("  (no slot consumed, fail " + (f + 1) + " on s" + a.Slot + ")");
+                    // 2026-12-07 live F3P2: the Jor ult tap didn't register, moveUltTurn was already set -> never retried
+                    // that turn (only card moves after). Re-arm it so the ult is tried again.
+                    if (a.Kind == "CARD" && sc.Hand[a.Slot] != null && sc.Hand[a.Slot].Ult && moveUltTurn == turn) moveUltTurn = -1;
                 }
                 prevSlots = s2.Slots;
                 for (int z = 0; z < 3; z++)
