@@ -54,6 +54,12 @@ BlueStacks에서 도는 그랜드크로스 마수전을 ADB 화면 캡처 + 이�
 3. 포트가 5555가 아니면 `export RB_SERIAL=127.0.0.1:<포트>`. adb 위치가 특이하면 `export RB_ADB=/path/to/adb`.
 4. `./dev_serve.sh`(빌드+서버) → `./start_bot.sh 20 0 1` / `./stop_bot.sh` (`./stop_bot.sh quit`로 서버 종료).
    `reload` 명령은 맥에선 `dev_serve.sh`를 백그라운드로 다시 띄운다.
+6. **서버 감시기 (12-07):** 서버가 에러 없이 사라진 일(16:12, 22:24, 원인 미확인) 이후 `dev_serve.sh`는 서버를 **launchd 작업**
+   (`com.7ds.ratatoskr`, 부모 = launchd)으로 띄운다 → 터미널·Claude 세션이 닫혀도 같이 죽지 않는다.
+   감시기 `tools/supervise.sh`가 서버를 돌리다 서버가 죽었는데 `run.state`(남은 회차·층·페이즈·연패, 0=층 목록, -1=초기화 대기)가
+   남아 있으면 `serve recover`로 최대 3번 이어서 띄운다(종료 코드는 log.txt `supervise:` 줄, 137=강제 종료).
+   stop/quit/완료/3연패면 기록이 지워져 복구 안 함. 감시기까지 꺼졌으면 `./recover_bot.sh`. 코드 수정 후 진행 중 회차 유지: `./dev_serve.sh recover`
+   (그냥 `./dev_serve.sh`는 기록을 지우고 새로 시작). 실험 확인: kill -9 → 5초 뒤 같은 층·페이즈로 복구됨.
 5. 처음엔 `snap test` 명령으로 화면을 떠서 Windows 때와 같은 화면 크기·색인지 확인. 카드·화면 판별 기준값
    (`cards.txt`, `list.txt`, `phase.txt`, `slot.txt`)은 Windows BlueStacks 화면에서 뽑은 것이라 렌더링이 다르면 다시 잡아야 할 수 있다.
 
