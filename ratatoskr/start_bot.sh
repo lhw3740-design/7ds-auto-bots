@@ -5,8 +5,8 @@ cd "$(dirname "$0")"
 LOOPS=${1:-20}; FLOOR=${2:-0}; PHASE=${3:-1}
 if ! pgrep -f "mono .*RatBot.exe" > /dev/null; then
   echo "starting bot server..."
-  nohup bash ./dev_serve.sh > /dev/null 2>&1 &
-  sleep 25
+  bash ./dev_serve.sh || exit 1   # launchd job (survives closing this terminal)
+  sleep 15
 else
   printf 'id %s\nstop\nend\n' "$RANDOM" > cmd.txt; sleep 5
 fi

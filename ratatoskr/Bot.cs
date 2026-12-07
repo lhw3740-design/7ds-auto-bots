@@ -632,7 +632,7 @@ namespace RatBot
                     if (pdx > Phase || fb)
                     {
                         curSel = ""; Phase = pdx > Phase ? pdx : Phase + 1;
-                        Log.W("PHASE -> " + Phase + (fb && pdx <= Phase ? " (fallback)" : "")); SaveSnap(im, "phase" + Phase);
+                        Log.W("PHASE -> " + Phase + (fb && pdx <= Phase ? " (fallback)" : "")); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase);
                     }
                 }
                 // new player turn: all 4 slots empty after a no-slot period
@@ -642,7 +642,7 @@ namespace RatBot
                     if (curSel.StartsWith("S") && !sc.Stump[curSel[1] - '0']) curSel = "";
                     if (curSel == "B" && sc.Boss < 0) curSel = "";
                     int pd = PhaseDigit(im);
-                    if (pd > Phase) { curSel = ""; Phase = pd; Log.W("PHASE -> " + Phase); SaveSnap(im, "phase" + Phase); }
+                    if (pd > Phase) { curSel = ""; Phase = pd; Log.W("PHASE -> " + Phase); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); }
                     if (moveUltTurn == turn - 1 && moveUltTurn >= 0)
                     {
                         // boss may still be landing after Jor's ult: its position read now is unreliable
@@ -846,45 +846,78 @@ namespace RatBot
 
         static readonly int[] FloorY = { 0, 1366, 1053, 740 };
 
-        public static int resumeFloor = 0, resumePhase = 1;
+        public static int resumeFloor = 0, resumePhase = 1, resumeFails = 0;
+        // 12-07: the server process vanished twice with no error (16:12, 22:24) -> checkpoint for tools/supervise.sh.
+        // run.state = "<loops left incl. current> <floor> <phase> <fails>"; phase 0 = on the floor list, -1 = loop cleared, reset pending.
+        // Written before each step, deleted whenever RunAuto returns (done / stop / 3 fails / error), so a file that
+        // survives means the process was killed mid-run and the supervisor may resume it.
+        static int stLoops = 0, stFails = 0;
+        static string StatePath { get { return Path.Combine(Dir, "run.state"); } }
+        static void SaveState(int floor, int phase)
+        {
+            if (stLoops <= 0 || stopAuto) return;   // only inside a "run" (not the standalone "fight" command)
+            try { string t = StatePath + ".tmp"; File.WriteAllText(t, stLoops + " " + floor + " " + phase + " " + stFails + "\n"); if (File.Exists(StatePath)) File.Delete(StatePath); File.Move(t, StatePath); }
+            catch (Exception ex) { Log.W("state save failed: " + ex.Message); }
+        }
+        public static void ClearState() { try { if (File.Exists(StatePath)) File.Delete(StatePath); } catch { } }
+        public static string ReadState() { try { return File.Exists(StatePath) ? File.ReadAllText(StatePath).Trim() : null; } catch { return null; } }
+
         static void RunAuto(int loops)
         {
-            Log.W("##### AUTO RUN loops=" + loops + " resume=" + resumeFloor + "/" + resumePhase);
+            try { RunAutoInner(loops); }
+            finally { stLoops = 0; ClearState(); }
+        }
+
+        static void RunAutoInner(int loops)
+        {
+            Log.W("##### AUTO RUN loops=" + loops + " resume=" + resumeFloor + "/" + resumePhase + (resumeFails > 0 ? " fails=" + resumeFails : ""));
             for (int loop = 1; loop <= loops && !stopAuto; loop++)
             {
                 Log.W("##### LOOP " + loop + "/" + loops);
-                int startFl = 1;
+                stLoops = loops - loop + 1; stFails = 0;
+                int startFl = 1, firstFails = 0;
                 bool inBattle = false;
-                if (resumeFloor > 0) { startFl = resumeFloor; inBattle = resumePhase > 0; resumeFloor = 0; if (!inBattle) { if (!WaitList(60)) return; UsePotion(); } }
+                if (resumeFloor > 0)
+                {
+                    startFl = resumeFloor; inBattle = resumePhase > 0; firstFails = resumeFails; resumeFloor = 0; resumeFails = 0;
+                    if (resumePhase < 0) { SaveState(1, -1); if (!DoReset()) { Log.W("reset failed -> stop"); return; } startFl = 1; inBattle = false; }
+                    if (!inBattle) { SaveState(startFl, 0); if (!WaitList(60)) { Log.W("floor list not found -> stop"); return; } if (startFl == 1 && resumePhase >= 0) UsePotion(); }
+                }
                 else
                 {
+                    SaveState(1, 0);
                     if (!WaitList(60)) { Log.W("floor list not found -> stop"); return; }
                     UsePotion();
                 }
                 for (int fl = startFl; fl <= 3 && !stopAuto; fl++)
                 {
-                    int fails = 0;
+                    int fails = fl == startFl ? firstFails : 0;
                     while (!stopAuto)
                     {
+                        stFails = fails;
                         if (inBattle) { inBattle = false; startPhase = resumePhase; }
                         else
                         {
+                            SaveState(fl, 0);
                             if (!WaitList(90)) { Log.W("floor list not found -> stop"); return; }
                             if (!EnterFloor(fl, FloorY[fl], delegate(Img frame) { return !IsFloorList(frame); })) return;
                         }
+                        SaveState(fl, startPhase);
                         string r = Fight(fl);
                         Log.W("floor " + fl + " result " + r);
                         if (r == "END") break;
                         if (r == "STOP") return;
                         if (r == "NOSTART") { Log.W("could not enter battle -> stop"); return; }
                         if (r == "RESTART") GiveUp();
-                        fails++;
+                        fails++; stFails = fails; SaveState(fl, 0);
                         if (fails >= 3) { Log.W("3 fails in a row on floor " + fl + " -> stop"); stopAuto = true; return; }
                     }
                 }
                 if (stopAuto) return;
                 Log.W("loop " + loop + " cleared; reset needed");
+                stFails = 0; SaveState(1, -1);
                 if (!DoReset()) { Log.W("reset failed -> stop"); return; }
+                stLoops = loops - loop; if (stLoops > 0) SaveState(1, 0);
             }
             Log.W("##### AUTO RUN done");
         }

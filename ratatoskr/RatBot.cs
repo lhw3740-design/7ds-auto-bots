@@ -28,7 +28,21 @@ namespace RatBot
             }
             if (!ConnectDevice()) return 1;
             string mode = args.Length > 0 ? args[0] : "serve";
-            if (mode == "serve") Serve();
+            if (mode == "serve")
+            {
+                // "serve recover" (tools/supervise.sh, after the server vanished): resume the checkpointed run
+                string st = args.Length > 1 && args[1] == "recover" ? ReadState() : null;
+                if (st != null)
+                {
+                    string[] q = st.Split(' ');
+                    if (q.Length >= 4 && int.Parse(q[0]) > 0)
+                    {
+                        Log.W("RECOVER from run.state: " + st);
+                        Log.W("recover -> " + Exec("run " + q[0] + " " + q[1] + " " + q[2] + " " + q[3]));
+                    }
+                }
+                Serve();
+            }
             else if (mode == "auto")
             {
                 int loops = args.Length > 1 ? int.Parse(args[1]) : 20;
@@ -94,6 +108,7 @@ namespace RatBot
                 int loops = p.Length > 1 ? int.Parse(p[1]) : 1;
                 resumeFloor = p.Length > 2 ? int.Parse(p[2]) : 0;
                 resumePhase = p.Length > 3 ? int.Parse(p[3]) : 1;
+                resumeFails = p.Length > 4 ? int.Parse(p[4]) : 0;   // recover: keep the 3-fails-in-a-row count
                 if (autoThread != null && autoThread.IsAlive) return "already running";
                 stopAuto = false;
                 autoThread = new Thread(delegate () { try { RunAuto(loops); } catch (Exception ex) { Log.W("RUN EXC " + ex); } });
@@ -101,14 +116,14 @@ namespace RatBot
                 autoThread.Start();
                 return "run started " + loops;
             }
-            if (c == "stop") { stopAuto = true; return "stop requested"; }
-            if (c == "quit") { quit = true; stopAuto = true; return "bye"; }
+            if (c == "stop") { stopAuto = true; ClearState(); return "stop requested"; }
+            if (c == "quit") { quit = true; stopAuto = true; ClearState(); return "bye"; }
             if (c == "reload")
             {
                 stopAuto = true;
                 bool unix = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
                 ProcessStartInfo psi = unix
-                    ? new ProcessStartInfo("/bin/bash", "-c \"nohup bash '" + Path.Combine(Dir, "dev_serve.sh") + "' > /dev/null 2>&1 &\"")
+                    ? new ProcessStartInfo("/bin/bash", "'" + Path.Combine(Dir, "tools", "reload.sh") + "'")
                     : new ProcessStartInfo("cmd.exe", "/c start \"RatBot\" \"" + Path.Combine(Dir, "dev_serve.bat") + "\"");
                 psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WorkingDirectory = Dir;
                 Process.Start(psi);

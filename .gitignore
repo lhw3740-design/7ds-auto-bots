@@ -13,3 +13,7 @@ stop_dev.txt
 /surt/supervise.lock
 /surt/serve.pid
 /surt/serve.lock
+/ratatoskr/run.state
+/ratatoskr/run.state.tmp
+/ratatoskr/supervise.pid
+/ratatoskr/tools/com.7ds.ratatoskr.plist
