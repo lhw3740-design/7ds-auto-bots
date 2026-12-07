@@ -577,7 +577,10 @@ namespace RatBot
                 // user 2026-12-07 (ratatoskr only): "auto 끄는 기능도 넣어줘" -> after 3 consecutive AUTO-ON battle reads, tap the
                 // AUTO button once, then wait for 2 consecutive OFF reads before any card input. Never tap while it reads OFF.
                 // Max 3 taps (>= 5 s apart); still ON after that -> stop.
-                if (sc.AutoOn)
+                // 2026-12-07 loop run: 3 false pairs of AUTO taps (19:21, 19:32, 20:23), all during bright skill cutscenes
+                // (yellow light on the AUTO rim) - tap 1 turned AUTO ON, tap 2 turned it back off. Only trust the read on a
+                // calm "my turn" screen: all 4 action slots shown and at least 3 cards recognised in hand.
+                if (sc.AutoOn && sc.Slots == 4 && HandReal(sc) >= 3)
                 {
                     autoOnReads++; autoOffReads = 0;
                     if (autoOnReads >= 3 && (DateTime.Now - lastAutoTap).TotalSeconds >= 5)
