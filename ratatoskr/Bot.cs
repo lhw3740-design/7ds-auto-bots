@@ -672,7 +672,7 @@ namespace RatBot
                     SaveSnap(im, "t" + turn);
                     // 12-06 loop: restarting here cost 2 fails in a row (one more = stop). If the boss is still on the right,
                     // just hit it again this turn instead of giving up.
-                    if (Floor == 1 && killTurnPhase == Phase && Phase != 2 && sc.Boss != 2)
+                    if (Floor == 1 && killTurnPhase == Phase && Phase != 2 && sc.Boss >= 0 && sc.Boss != 2 && PhaseDigit(im) == Phase)   // 12-07 21:50: fired on a phase-change frame (digit 0, boss unseen) of a WON kill turn -> "gave up" a fight that had moved to P2, give-up failed, bot stuck
                     {
                         Log.W("kill turn did not clear phase -> RESTART needed");
                         return "RESTART";
