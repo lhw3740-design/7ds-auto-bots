@@ -32,7 +32,7 @@ namespace RatBot
         // pillar stumps sit at ~250 / ~440 / ~620 (R taps at 665 missed and the hits went to L)
         static readonly int[] StumpTapX = { 255, 440, 615 };
         public static string presetSel = "";
-        static int killTurnPhase = -1;     // floor1: phase in which kill turn was executed
+        static int killTurnPhase = -1, f1KillTurn = -1, f1KillHp = -1;     // floor1: phase in which kill turn was executed
         static int lastTargetTurn = -1, lastTargetZone = -1;
         static int turn = 0;
         static Dictionary<int, int> failTap = new Dictionary<int, int>();
@@ -173,6 +173,15 @@ namespace RatBot
                 // phase 1 / 3
                 if (sc.Boss == 2)
                 {
+                    // 12-08 19:05~19:12 (x2 LOSE): P3 boss went straight to R without passing L/C, so its 80% damage cut stayed on;
+                    // the bot fired ults at it every turn (hp 100 -> 99, 7+ turns) until the party died. If the last kill turn at R
+                    // left the boss hp where it was, the cut is still on -> move it with the Jor ult instead (random spot).
+                    if (Phase == 3 && f1KillTurn >= 0 && f1KillTurn != turn && sc.HpPct >= 0 && f1KillHp >= 0 && sc.HpPct >= f1KillHp - 5)
+                    {
+                        c = Pick(sc, new string[] { "ULTJ" });
+                        if (c != null) { f1KillTurn = -1; f1KillHp = -1; killTurnPhase = -1; return CardAct(c, 2, true, "F1P3 kill turn did no damage (hp " + sc.HpPct + ") -> jor ult to move boss"); }
+                    }
+                    if (f1KillTurn != turn) { f1KillTurn = turn; f1KillHp = sc.HpPct; }
                     killTurnPhase = Phase;
                     string[] prefs = Phase == 1
                         ? new string[] { "GAW_S1", "ODIN_S1", "ODIN_S2", "GAW_S2", "TYR_S1", "TYR_S2", "JOR_S1", "ULTX" }
@@ -548,7 +557,7 @@ namespace RatBot
         // ---------------- battle loop ----------------
         static string Fight(int floor)
         {
-            Floor = floor; Phase = startPhase; startPhase = 1; aoeCount = 0; centerGone = 0; centerGoneTurn = -1; moveUltTurn = -1; atTargetPhase = 0; p2CenterSeen = false; p2CenterDown = false; lastBossZ = -1; keepLost = 0; jorMoves = 0; lastJorUltTurn = -1; bleedTurn = -1; curSel = presetSel; presetSel = ""; killTurnPhase = -1; turn = 0; phaseRef = null;
+            Floor = floor; Phase = startPhase; startPhase = 1; aoeCount = 0; centerGone = 0; centerGoneTurn = -1; moveUltTurn = -1; atTargetPhase = 0; p2CenterSeen = false; p2CenterDown = false; lastBossZ = -1; keepLost = 0; jorMoves = 0; lastJorUltTurn = -1; bleedTurn = -1; curSel = presetSel; presetSel = ""; killTurnPhase = -1; f1KillTurn = -1; f1KillHp = -1; turn = 0; phaseRef = null;
             lastTargetTurn = -1; failTap.Clear(); stumpQTurn = -1; keepLastHp = 100;
             f2Q = 0; f2QTurn = -1; bossSelFails = 0;   // 12-07 23:14: f2QTurn left over from the previous F2 fight (same turn no.) -> "right pillar kill already queued" -> skipped the P2 rule
             int prevSlots = 0, zeroReads = 2, phaseVotes = 0, noBattle = 0, lockedReads = 0;
@@ -634,7 +643,7 @@ namespace RatBot
                     if (pdx > Phase || fb)
                     {
                         curSel = ""; Phase = pdx > Phase ? pdx : Phase + 1;
-                        Log.W("PHASE -> " + Phase + (fb && pdx <= Phase ? " (fallback)" : "")); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); keepLastHp = 100; keepLost = 0;
+                        Log.W("PHASE -> " + Phase + (fb && pdx <= Phase ? " (fallback)" : "")); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); keepLastHp = 100; keepLost = 0; f1KillTurn = -1; f1KillHp = -1;
                     }
                 }
                 // new player turn: all 4 slots empty after a no-slot period
@@ -644,7 +653,7 @@ namespace RatBot
                     if (curSel.StartsWith("S") && !sc.Stump[curSel[1] - '0']) curSel = "";
                     if (curSel == "B" && sc.Boss < 0) curSel = "";
                     int pd = PhaseDigit(im);
-                    if (pd > Phase) { curSel = ""; Phase = pd; Log.W("PHASE -> " + Phase); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); keepLastHp = 100; keepLost = 0; }
+                    if (pd > Phase) { curSel = ""; Phase = pd; Log.W("PHASE -> " + Phase); SaveSnap(im, "phase" + Phase); SaveState(Floor, Phase); keepLastHp = 100; keepLost = 0; f1KillTurn = -1; f1KillHp = -1; }
                     if (moveUltTurn == turn - 1 && moveUltTurn >= 0)
                     {
                         // boss may still be landing after Jor's ult: its position read now is unreliable
