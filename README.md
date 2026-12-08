@@ -7,6 +7,15 @@
 - `docs/bosses.md` — 보스별 기믹·공략 정리
 - 작업 규칙과 로드맵: `CLAUDE.md`
 
+## 폴더로 바로 가기
+
+```
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude             # 저장소 루트
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/ratatoskr   # 라타토스크 봇
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/surt        # 수르트 봇
+open /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude           # Finder로 열기
+```
+
 ## 시작 전 (공통)
 
 - BlueStacks Air: 디스플레이 **세로 1080×1920**, 설정 → 고급 → **Android Debug Bridge 켜기**.
@@ -20,6 +29,9 @@
 
 ## 라타토스크 (`ratatoskr/`) — 1~3층 루프
 
+```
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/ratatoskr
+```
 덱: 오딘·가웨인·요르문간드·티르. 3층 클리어 → 자동 초기화 → 파티 등록 → 다음 회차.
 
 | 명령 | 동작 |
@@ -57,6 +69,9 @@ RB_FP=3,2 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono RatBot.exe test fram
 
 ## 수르트 & 태초의 불꽃 (`surt/`) — 1층 반복
 
+```
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/surt
+```
 덱: 조커·퀸·바이올렛·나시엔스. 시작 화면은 1층 화살표가 있는 층 목록.
 
 | 명령 | 동작 |
@@ -82,6 +97,10 @@ DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono SurtBot.exe test frames/x.png
 ---
 
 ## 공통 도구 (`tools/`)
+
+```
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/tools
+```
 
 | 명령 | 동작 |
 |---|---|
