@@ -667,12 +667,12 @@ namespace RatBot
                     {
                         int keepZ = Floor == 2 ? 1 : Phase == 2 ? 0 : 2;
                         // only on a confident boss read (body seen): a missing fruit used to read as a wrong zone
-                        bool lost = sc.Boss >= 0 && sc.BossX > 0 && sc.Boss != keepZ && (!sc.Stump[keepZ] || (sc.PillarHp[keepZ] >= 0 && sc.PillarHp[keepZ] <= 3));
+                        bool lost = !sc.EnemyTurn && sc.Boss >= 0 && sc.BossX > 0 && sc.Boss != keepZ && (!sc.Stump[keepZ] || (sc.PillarHp[keepZ] >= 0 && sc.PillarHp[keepZ] <= 3));
                         // 12-07 23:16 (F2P2): centre hit down to 5% while the boss was gone, then gone for good - the boss read was
                         // never confident 2 turns running (bxy=-1), so the rule above never fired. Also count it when the pillar was
                         // last seen low (<=35%) and is now gone, unless the boss body is standing on it (it hides the stump).
                         if (sc.Stump[keepZ] && sc.PillarHp[keepZ] >= 0) keepLastHp = sc.PillarHp[keepZ];
-                        if (!sc.Stump[keepZ] && sc.PillarHp[keepZ] < 0 && keepLastHp <= 35 && !(sc.Boss == keepZ && sc.BossX > 0)) lost = true;
+                        if (!sc.EnemyTurn && !sc.Stump[keepZ] && sc.PillarHp[keepZ] < 0 && keepLastHp <= 35 && !(sc.Boss == keepZ && sc.BossX > 0)) lost = true;
                         keepLost = lost ? keepLost + 1 : 0;
                         if (keepLost >= 2) { Log.W("pillar to keep (" + Scene.ZoneName(keepZ) + ") is gone -> RESTART"); return "RESTART"; }
                     }

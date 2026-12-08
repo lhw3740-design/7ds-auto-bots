@@ -43,6 +43,7 @@ namespace RatBot
         public int HpPct = -1;
         public int Sel = -1;
         public bool Prompt;
+        public bool EnemyTurn;   // "ENEMY TURN" banner over the slots
         public bool OdinAbility;   // Odin's ability orb above the slots is lit (ready)
         public int JorGauge = -1;   // filled ult pips under Jormungandr (3rd hero), 0-5   // "move a skill or close the slot" hint visible   // zone carrying the blue target reticle (selected target), -1 none
         public int[] PillarHp = { -1, -1, -1 };   // % fill of each pillar's HP bar
@@ -78,14 +79,19 @@ namespace RatBot
             if (sc.Slots == 0)
             {
                 // "move a skill or close the slot" prompt covers the slots (e.g. whole party petrified)
-                int wt = 0;
+                int wt = 0, red = 0;
                 for (int y = 1440; y < 1500; y += 2)
                     for (int x = 180; x < 900; x += 2)
                     {
                         int o = (y * im.W + x) * 4;
                         if (im.D[o] > 225 && im.D[o + 1] > 225 && im.D[o + 2] > 215) wt++;
+                        if (im.D[o] > 200 && im.D[o + 1] < 120 && im.D[o + 2] < 140) red++;
                     }
-                if (wt > 400) { sc.Slots = 4; sc.Prompt = true; }
+                // 12-08 F3 17:58/18:07: the red-rimmed "ENEMY TURN" banner also has white letters here (wt 530~990) ->
+                // read as the prompt -> slots=4 on the enemy turn, pillar HP bars hidden -> "pillar to keep gone" -> 2 false
+                // give-ups. The real prompt is plain white (red 0); the banner has red 280~360.
+                sc.EnemyTurn = red > 120;
+                if (wt > 400 && !sc.EnemyTurn) { sc.Slots = 4; sc.Prompt = true; }
             }
             int gold = CountPix(im, 760, 20, 1075, 105, delegate (int r, int g, int b) { return r > 150 && g > 110 && b < 90 && r > b + 80; });
             sc.Battle = gold > 1500;
