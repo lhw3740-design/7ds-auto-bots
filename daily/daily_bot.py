@@ -27,10 +27,13 @@ FRAMES = os.path.join(HERE, "frames")
 STATE_DIR = os.path.join(HERE, "state")
 STOP = os.path.join(HERE, "stop")
 
-TASKS = ["sales", "adbonus", "guild", "sarasu", "patrol", "annihil", "friends", "mission"]
+# adbonus: 12-10부터 AD BONUS 아이콘이 뽑기 화면(다이아 뽑기 버튼)으로 연결 → 사용자 요청으로 기본 순서에서 뺌(--only adbonus로만)
+TASKS = ["sales", "guild", "sarasu", "patrol", "annihil", "friends", "mission"]
 # 섬멸전 보스: 사용자가 한 순서, 섬멸전 화면에서 카드 위치
 BOSSES = [("인듀라", 887, 1250), ("원초의마신", 553, 1250), ("벨모스", 187, 1250),
           ("하우렉스", 887, 700), ("회색마신", 553, 700), ("붉은마신", 203, 700)]
+# 난이도: 기본 Hell. 인듀라는 Hell이 어려워(12-10 AI와 36턴 넘게 끌다 실패) 가장 낮은 Extreme으로(사용자 결정 12-10)
+DIFF = {"인듀라": "extreme"}
 NAV = {"주점": (105, 1810), "퀘스트": (285, 1810), "메뉴": (960, 1810)}
 
 
@@ -281,6 +284,7 @@ class Bot:
         return True
 
     def boss(self, name, bx, by):
+        diff = DIFF.get(name, "hell")
         if not self.wait(["annihil"], 30): self.go_main(); self.open_quest(); self.tap(437, 1425);
         if not self.wait(["annihil"], 20): return "skip"
         self.tap(bx, by, "보스 " + name); time.sleep(2.5); self.grab()
@@ -289,12 +293,12 @@ class Bot:
         hit = None
         for sw in (None, (956, 1589, 87, 1576), (87, 1576, 956, 1589), (87, 1576, 956, 1589)):
             if sw: self.swipe(*sw); time.sleep(1.5)
-            self.grab(); hit = self.v.find_x(self.scr, "hell", 1590, 1770)
+            self.grab(); hit = self.v.find_x(self.scr, diff, 1590, 1770, step=2)
             if hit: break
         if not hit:
-            self.snap("nohell_" + name); log("  %s Hell 카드 못 찾음" % name)
+            self.snap("nohell_" + name); log("  %s %s 카드 못 찾음" % (name, diff))
             self.tap(70, 65, "뒤로"); return "skip"
-        self.tap(hit[0], hit[1] - 180, "Hell (ncc %.2f)" % hit[2])
+        self.tap(hit[0], hit[1] - 180, "%s (ncc %.2f)" % (diff, hit[2]))
         if not self.wait(["ann_confirm"], 5, dismiss=False):
             self.snap("noconfirm_" + name); self.tap(70, 65, "뒤로"); return "skip"
         if self.dry:
