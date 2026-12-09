@@ -17,3 +17,9 @@ stop_dev.txt
 /ratatoskr/run.state.tmp
 /ratatoskr/supervise.pid
 /ratatoskr/tools/com.7ds.ratatoskr.plist
+daily/rec/
+daily/log.txt
+daily/frames/
+daily/state/
+daily/stop
+__pycache__/

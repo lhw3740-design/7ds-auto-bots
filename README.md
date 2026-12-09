@@ -96,6 +96,29 @@ DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono SurtBot.exe test frames/x.png
 
 ---
 
+## 일일 퀘스트 (`daily/`) — 하루 루틴 자동
+
+```
+cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/daily
+```
+매출 정산 → AD BONUS 무료 룰렛 → 기사단 출석 → 사라스 6층 소탕 → 순찰대 → 소환전·섬멸전 Hell 6종 → 친구 코인 → 일일 임무 확인.
+주점(메인) 화면에서 시작. Python3 + numpy + Pillow.
+
+| 명령 | 동작 |
+|---|---|
+| `./run.sh` | 전체 실행. 오늘 이미 끝낸 작업은 건너뜀(`state/날짜.json`) |
+| `./run.sh --only guild,friends` | 고른 작업만 (sales, adbonus, guild, sarasu, patrol, annihil, friends, mission) |
+| `./run.sh --dry` | 시험 실행: 소탕 시작·섬멸전 진행 직전에 취소 |
+| `./run.sh --force` | 오늘 기록 무시하고 다시 |
+| `./stop.sh` | 멈추기 (또는 실행 창에서 Ctrl+C) |
+| `python3 daily_bot.py detect` | 지금 화면에서 인식되는 것 |
+
+진행: `tail -f log.txt`, 막힌 화면은 `frames/`. 상세: `daily/CLAUDE.md`
+
+**화면 녹화 도구** (새 루틴 가르칠 때): `python3 tools/record.py daily/rec/이름` — 화면이 바뀔 때마다 캡처 + 탭 위치 기록, Ctrl+C로 끝.
+
+---
+
 ## 공통 도구 (`tools/`)
 
 ```

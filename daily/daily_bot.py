@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""일일 퀘스트 봇 — 사용자가 2026-12-09에 직접 진행한 순서(daily/rec/0209_1)를 그대로 따라 한다(상점 방문 제외).
+
+순서: 매출 정산 → AD BONUS 무료 룰렛 5회 → 기사단 출석 → SP던전 요새 첨탑 사라스 소탕(MAX)
+      → 순찰대 보상·자동 편성·역참 타라 파견 → 소환전 소탕 → 섬멸전 Hell 6종(AI 초대: 두 번째 줄)
+      → 친구 우정 코인 모두 보내기 → 일일 임무 화면 열어서 확인.
+규칙: 구매·다이아 금지(누르는 버튼은 위 녹화에서 사용자가 누른 것뿐), 섬멸전에서 지면 그 보스는 건너뜀.
+오늘 끝낸 작업은 state/<날짜>.json에 적어 두고 다시 돌려도 건너뛴다(--force로 무시). 게임 일일 초기화 = 자정.
+
+사용:
+  python3 daily_bot.py run [--only sales,adbonus,guild,sarasu,patrol,annihil,friends,mission] [--force]
+  python3 daily_bot.py detect          # 지금 화면에서 보이는 앵커
+  python3 daily_bot.py test x.png      # 저장된 화면으로 같은 판정
+  python3 daily_bot.py mkanchors rec/0209_1
+멈추기: Ctrl+C 또는 daily/stop 파일 만들기(touch stop).
+"""
+import os, sys, time, json, struct, subprocess, datetime
+import numpy as np
+from PIL import Image
+import vision
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ADB = os.environ.get("RB_ADB", "/Applications/BlueStacks.app/Contents/MacOS/hd-adb")
+SERIAL = os.environ.get("RB_SERIAL", "127.0.0.1:5555")
+LOG = os.path.join(HERE, "log.txt")
+FRAMES = os.path.join(HERE, "frames")
+STATE_DIR = os.path.join(HERE, "state")
+STOP = os.path.join(HERE, "stop")
+
+TASKS = ["sales", "adbonus", "guild", "sarasu", "patrol", "annihil", "friends", "mission"]
+# 섬멸전 보스: 사용자가 한 순서, 섬멸전 화면에서 카드 위치
+BOSSES = [("인듀라", 887, 1250), ("원초의마신", 553, 1250), ("벨모스", 187, 1250),
+          ("하우렉스", 887, 700), ("회색마신", 553, 700), ("붉은마신", 203, 700)]
+NAV = {"주점": (105, 1810), "퀘스트": (285, 1810), "메뉴": (960, 1810)}
+
+
+class Stop(Exception): pass
+
+
+def log(msg):
+    line = datetime.datetime.now().strftime("%m-%d %H:%M:%S") + "  " + msg
+    print(line, flush=True)
+    with open(LOG, "a", encoding="utf-8") as f: f.write(line + "\n")
+
+
+def adb(*args, timeout=15, binary=False):
+    r = subprocess.run([ADB, "-s", SERIAL] + list(args), capture_output=True, timeout=timeout)
+    return r.stdout if binary else r.stdout.decode("utf-8", "replace")
+
+
+class Bot:
+    def __init__(self, force=False, dry=False):
+        self.v = vision.Vision()
+        self.force = force
+        self.dry = dry   # 시험용: 소모하는 버튼(소탕 시작·섬멸전 진행) 직전에 취소하고 돌아온다
+        os.makedirs(FRAMES, exist_ok=True); os.makedirs(STATE_DIR, exist_ok=True)
+        self.state_path = os.path.join(STATE_DIR, datetime.date.today().isoformat() + ".json")
+        self.state = json.load(open(self.state_path)) if os.path.exists(self.state_path) else {}
+        self.last_ar = 0
+        self.scr = None
+
+    # ---------- 기기 ----------
+    def grab(self):
+        for _ in range(3):
+            raw = adb("exec-out", "screencap", binary=True)
+            if len(raw) > 16:
+                w, h = struct.unpack("<II", raw[:8]); hdr = len(raw) - w * h * 4
+                if hdr in (12, 16) and (w, h) == (1080, 1920):
+                    self.scr = np.frombuffer(raw[hdr:], np.uint8).reshape(h, w, 4)[:, :, :3].astype(np.float32)
+                    return self.scr
+            subprocess.run([ADB, "connect", SERIAL], capture_output=True); time.sleep(1.5)
+        raise RuntimeError("screencap 실패 (BlueStacks/ADB 확인, 해상도 1080x1920 세로)")
+
+    def tap(self, x, y, why=""):
+        self.check_stop()
+        adb("shell", "input", "tap", str(x), str(y))
+        if why: log("  tap %d,%d  %s" % (x, y, why))
+
+    def swipe(self, x1, y1, x2, y2, ms=500):
+        adb("shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2), str(ms))
+
+    def snap(self, name):
+        p = os.path.join(FRAMES, datetime.datetime.now().strftime("%H%M%S_") + name + ".png")
+        if self.scr is not None: Image.fromarray(self.scr.astype(np.uint8)).save(p)
+        return p
+
+    def check_stop(self):
+        if os.path.exists(STOP): raise Stop()
+
+    def check_ar(self):
+        """전투 입장 때 뜨는 AR 설치 안내 창(게임 안 InstallActivity) → 뒤로가기"""
+        if time.time() - self.last_ar < 5: return
+        self.last_ar = time.time()
+        acts = adb("shell", "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
+        if "com.google.ar.core.InstallActivity" in acts:
+            adb("shell", "input", "keyevent", "4"); log("  AR 설치 안내 창 닫음")
+
+    # ---------- 인식 ----------
+    def has(self, name, scr=None):
+        return self.v.has(self.scr if scr is None else scr, name)
+
+    def auto_on(self):
+        a = self.scr[0:120, 866:986]
+        yy, xx = np.mgrid[0:120, 0:120]; r = np.hypot(xx - 60, yy - 60); ring = (r > 36) & (r < 58)
+        y = (a[..., 0] > 200) & (a[..., 1] > 150) & (a[..., 2] < 90) & ring
+        return int(y.sum()) > 150
+
+    def dismiss(self):
+        """어느 작업 중이든 나오면 넘겨야 하는 화면들. 눌렀으면 True"""
+        if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); return True
+        if self.has("daily_done"): self.tap(540, 1500, "일일 임무 완료 팝업"); return True
+        if self.has("quest_info"): self.tap(540, 1500, "QUEST INFO"); return True
+        if self.has("result"): self.tap(540, 1500, "RESULT"); return True
+        if self.has("majin"): self.tap(540, 1500, "마신침공"); return True
+        if self.has("enemy_info"): self.tap(621, 1676, "적 정보 확인"); return True
+        return False
+
+    def wait(self, names, timeout=10, dismiss=True, every=0.8):
+        """names 중 하나가 보일 때까지. 보이면 그 이름, 시간 넘으면 None"""
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            self.check_stop(); self.grab()
+            for n in names:
+                if self.has(n): return n
+            if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); time.sleep(1.5); continue
+            if dismiss and self.dismiss(): time.sleep(1.2); continue
+            self.check_ar()
+            time.sleep(every)
+        return None
+
+    def is_main(self):
+        return self.has("main_eye") and not self.has("sidemenu")
+
+    def go_main(self):
+        for i in range(20):
+            self.grab()
+            if self.is_main(): return True
+            if self.dismiss(): time.sleep(1.5); continue
+            if self.has("sidemenu"): self.tap(105, 1605, "사이드 메뉴 닫기")
+            elif self.has("ad_close"): self.tap(960, 135, "AD BONUS 닫기")
+            elif self.has("guildwar"): self.tap(1001, 240, "대항전 창 닫기")
+            elif self.has("back"): self.tap(70, 65, "뒤로")
+            else: adb("shell", "input", "keyevent", "4"); log("  뒤로가기 키")
+            time.sleep(2)
+        self.snap("no_main"); log("주점 화면으로 못 돌아옴 → 중단")
+        raise Stop()
+
+    def done(self, key, val=True):
+        self.state[key] = val
+        json.dump(self.state, open(self.state_path, "w"), ensure_ascii=False, indent=1)
+
+    # ---------- 작업 ----------
+    def t_sales(self):
+        self.go_main()
+        self.tap(95, 1590, "사이드 메뉴")
+        if not self.wait(["sidemenu"], 5): log("  사이드 메뉴 안 열림"); return False
+        self.tap(110, 1444, "매출 정산"); time.sleep(2.5)
+        self.go_main()
+        return True
+
+    def t_adbonus(self):
+        self.go_main()
+        # 무료 5회를 다 쓰면 아이콘이 사라지고 그 자리에 다른 아이콘(YEARPASS 등)이 올라온다 → 찾아서만 누름
+        hit = self.v.find_x(self.scr, "ad_icon", 250, 1350, ncc=0.8, x0=0, x1=260)
+        if not hit: log("  AD BONUS 아이콘 없음 → 오늘 무료 다 씀"); return True
+        self.tap(hit[0], hit[1], "AD BONUS (ncc %.2f)" % hit[2])
+        if not self.wait(["adfree", "ad_close", "skip", "reward_ad"], 8, dismiss=False):
+            self.snap("adbonus_open"); log("  AD BONUS 화면 안 열림"); return False
+        spins = 0; t0 = time.time()
+        while time.time() - t0 < 240:
+            self.check_stop(); self.grab()
+            if self.has("reward_ad"): self.tap(700, 1630, "보상 받기")
+            elif self.has("skip"): self.tap(540, 1606, "SKIP")
+            elif self.has("adfree"):
+                if spins >= 5: self.tap(960, 135, "무료 5회 끝 → 닫기")
+                else: spins += 1; self.tap(540, 1640, "무료 룰렛 %d" % spins)
+            elif self.has("ad_close"): self.tap(960, 135, "무료 없음 → 닫기")
+            elif self.is_main(): break
+            time.sleep(1.3)
+        log("  AD BONUS 무료 %d회" % spins)
+        self.go_main()
+        return True
+
+    def t_guild(self):
+        self.go_main()
+        self.tap(838, 1318, "기사단")
+        n = self.wait(["guildwar", "guild_info"], 8)
+        if n == "guildwar":
+            self.tap(1001, 240, "대항전 창 닫기"); n = self.wait(["guild_info"], 6)
+        if n != "guild_info": self.snap("guild"); log("  기사단 화면 안 열림"); return False
+        self.tap(200, 1638, "출석")
+        if self.wait(["reward_guild"], 5, dismiss=False): self.tap(540, 1300, "출석 보상 닫기")
+        else: log("  출석 보상 없음(이미 출석?)")
+        time.sleep(1.5)
+        self.go_main()
+        return True
+
+    def open_quest(self):
+        self.go_main()
+        self.tap(975, 1330, "전투")   # 전투 메뉴: 시즌/이벤트 | 일일 | 주간 (던전·순찰대·섬멸전)
+        if self.wait(["quest"], 8): return True
+        self.tap(540, 240, "일일 탭")
+        return self.wait(["quest"], 6) is not None
+
+    def t_sarasu(self):
+        if not self.open_quest(): self.snap("quest"); return False
+        self.tap(164, 851, "스페셜 던전")
+        if not self.wait(["sp_list"], 8): self.snap("sp_list"); return False
+        # 사라스 카드를 누르면 아래에 층 목록이 펼쳐짐 → 6층(사용자가 고른 층)
+        if not self.has("sarasu6"):
+            self.tap(540, 960, "요새 첨탑 사라스")
+            if not self.wait(["sarasu6"], 5): self.snap("sarasu6"); return False
+        self.tap(584, 1265, "6층")
+        if not self.wait(["sarasu"], 10): self.snap("sarasu"); return False
+        self.tap(922, 1840, "소탕하기")
+        if not self.wait(["sweep"], 6, dismiss=False): self.snap("sweep"); log("  소탕 창 안 열림"); return False
+        if self.dry: self.tap(930, 291, "[dry] 소탕 창 닫기"); time.sleep(1.5); self.go_main(); return True
+        self.tap(810, 1245, "MAX"); time.sleep(1)
+        self.tap(586, 1575, "소탕 시작")
+        time.sleep(3)
+        ok = self.wait(["sarasu"], 60) is not None
+        self.go_main()
+        return ok
+
+    def t_patrol(self):
+        if not self.open_quest(): self.snap("quest"); return False
+        self.tap(151, 1380, "순찰대")
+        t0 = time.time(); sent = False
+        while time.time() - t0 < 60:
+            self.check_stop(); time.sleep(1.5); self.grab()
+            if self.has("season_hero"): self.tap(540, 1755, "시즌 영웅 보상 획득")
+            elif self.has("patrol_conf"): self.tap(714, 1059, "파견 확인")
+            elif self.has("patrol_sent"): sent = True; log("  순찰대 파견함"); break
+            elif self.has("patrol_area"): self.tap(840, 1380, "역참 타라 파견하기")
+            elif self.has("patrol_rew"): self.tap(540, 1755, "순찰 보상 획득")
+            elif self.has("patrol_form"):
+                self.tap(228, 1727, "자동 편성"); time.sleep(1.5); self.tap(540, 1755, "편성 완료")
+            elif self.has("patrol_busy"): log("  순찰 진행 중 → 그대로 둠"); sent = True; break
+            else: self.dismiss()
+        if not sent: self.snap("patrol")
+        time.sleep(2)
+        self.go_main()
+        return sent
+
+    def t_annihil(self):
+        if not self.open_quest(): self.snap("quest"); return False
+        self.tap(437, 1425, "섬멸전")
+        t0 = time.time(); ok = False
+        while time.time() - t0 < 90:
+            self.check_stop(); time.sleep(1.2); self.grab()
+            if self.has("annihil"): ok = True; break
+            if self.has("sweep"):
+                if self.dry: log("  [dry] 소환전 소탕 창까지 확인 → 중단"); self.go_main(); return True
+                self.tap(578, 1572, "소환전 소탕 시작"); time.sleep(3)
+            elif self.has("summon"): self.tap(883, 1666, "소환전 소탕하기")
+            else: self.dismiss()
+        if not ok: self.snap("annihil"); log("  섬멸전 화면 안 열림"); self.go_main(); return False
+        res = self.state.get("bosses", {})
+        for name, bx, by in BOSSES:
+            if res.get(name) in ("win", "lose", "skip") and not self.force: continue
+            r = self.boss(name, bx, by); log("  섬멸전 %s: %s" % (name, r))
+            if not self.dry: res[name] = r; self.done("bosses", res)
+        self.go_main()
+        return True
+
+    def boss(self, name, bx, by):
+        if not self.wait(["annihil"], 30): self.go_main(); self.open_quest(); self.tap(437, 1425);
+        if not self.wait(["annihil"], 20): return "skip"
+        self.tap(bx, by, "보스 " + name); time.sleep(2.5); self.grab()
+        if self.has("enemy_info"): self.tap(621, 1676, "적 정보 확인"); time.sleep(1.5); self.grab()
+        if self.has("annihil"): log("  %s 입장 안 됨(횟수 없음?)" % name); return "skip"
+        hit = None
+        for sw in (None, (956, 1589, 87, 1576), (87, 1576, 956, 1589), (87, 1576, 956, 1589)):
+            if sw: self.swipe(*sw); time.sleep(1.5)
+            self.grab(); hit = self.v.find_x(self.scr, "hell", 1590, 1770)
+            if hit: break
+        if not hit:
+            self.snap("nohell_" + name); log("  %s Hell 카드 못 찾음" % name)
+            self.tap(70, 65, "뒤로"); return "skip"
+        self.tap(hit[0], hit[1] - 180, "Hell (ncc %.2f)" % hit[2])
+        if not self.wait(["ann_confirm"], 5, dismiss=False):
+            self.snap("noconfirm_" + name); self.tap(70, 65, "뒤로"); return "skip"
+        if self.dry:
+            self.tap(360, 1080, "[dry] 취소"); time.sleep(1.5); self.tap(70, 65, "뒤로"); time.sleep(2)
+            return "dry"
+        self.tap(712, 1075, "섬멸전 진행 확인")
+        if not self.wait(["lobby", "ai_btn"], 60): self.snap("nolobby_" + name); return "skip"
+        time.sleep(1.5)
+        self.tap(270, 1340, "AI 초대 버튼")
+        if self.wait(["search"], 6, dismiss=False):
+            time.sleep(0.8); self.tap(975, 831, "AI 초대(두 번째 줄)"); time.sleep(1.5)
+        else: log("  검색 창 안 열림")
+        # 창 닫기 → 준비 완료 → 섬멸전 시작 (같은 자리)
+        t0 = time.time(); started = False
+        while time.time() - t0 < 60:
+            self.check_stop(); self.grab()
+            if self.has("battle"): started = True; break
+            if self.has("lobby") or self.has("search"): self.tap(540, 1790, "준비 완료/시작")
+            self.check_ar()
+            time.sleep(2.5)
+        if not started and not self.wait(["battle"], 60, dismiss=False):
+            self.snap("nobattle_" + name); log("  전투 시작 확인 못 함"); return "skip"
+        # 전투: AUTO 켜고 VICTORY까지
+        t0 = time.time(); last_auto = 0; lost_since = None
+        while time.time() - t0 < 900:
+            self.check_stop(); time.sleep(2); self.grab()
+            if self.has("victory"):
+                time.sleep(1.5); self.tap(540, 1815, "VICTORY 확인")
+                self.wait(["annihil"], 40); return "win"
+            if self.has("battle"):
+                lost_since = None
+                if not self.auto_on() and time.time() - last_auto > 6:
+                    self.tap(926, 55, "AUTO 켜기"); last_auto = time.time()
+                continue
+            if self.has("annihil"): log("  VICTORY 없이 섬멸전 화면 → 패배로 봄"); return "lose"
+            self.check_ar()
+            if lost_since is None: lost_since = time.time()
+            elif time.time() - lost_since > 40:   # 전투도 승리도 아닌 화면이 오래 → 패배 화면으로 보고 확인 위치 누르기
+                self.snap("after_" + name); self.tap(540, 1815, "결과 화면 확인(추정)"); lost_since = time.time()
+        self.snap("timeout_" + name); return "lose"
+
+    def t_friends(self):
+        self.go_main()
+        self.tap(*NAV["메뉴"], why="메뉴")
+        if not self.wait(["menu"], 6): self.snap("menu"); return False
+        self.tap(780, 450, "친구")
+        if not self.wait(["friends"], 6): self.snap("friends"); return False
+        self.tap(450, 1650, "모두 보내기"); time.sleep(2.5)
+        self.go_main()
+        return True
+
+    def t_mission(self):
+        self.go_main()
+        self.tap(770, 379, "일일 임무")
+        ok = self.wait(["mission"], 8) is not None
+        time.sleep(1); self.grab(); log("  일일 임무 화면: " + self.snap("mission"))
+        return ok
+
+    def run(self, only=None):
+        log("=== 일일 봇 시작 (%s) ===" % (",".join(only) if only else "전체"))
+        for t in TASKS:
+            if only and t not in only: continue
+            if self.state.get(t) is True and not self.force: log("[%s] 오늘 이미 함 → 건너뜀" % t); continue
+            log("[%s] 시작" % t)
+            try:
+                ok = getattr(self, "t_" + t)()
+            except Stop: raise
+            except Exception as e:
+                ok = False; log("  예외: %r" % e); self.snap("exc_" + t)
+            log("[%s] %s" % (t, "완료" if ok else "실패 — 다음 작업으로"))
+            if ok and not self.dry: self.done(t)
+            else:
+                try: self.go_main()
+                except Stop: raise
+        log("=== 일일 봇 끝 ===")
+
+
+def main():
+    a = sys.argv[1:]
+    if not a: print(__doc__); return
+    if a[0] == "mkanchors": vision.make_anchors(a[1]); return
+    if a[0] == "test":
+        v = vision.Vision(); s = vision.to_arr(Image.open(a[1]))
+        for n in v.tpl: print("%-13s ncc=%.2f mad=%5.1f %s" % ((n,) + v.score(s, n) + ("<-" if v.has(s, n) else "",)))
+        return
+    b = Bot(force="--force" in a, dry="--dry" in a)
+    if a[0] == "detect":
+        b.grab(); print("anchors:", b.v.which(b.scr), " auto_on:", b.auto_on()); return
+    if a[0] == "run":
+        only = None
+        if "--only" in a: only = a[a.index("--only") + 1].split(",")
+        if os.path.exists(STOP): os.remove(STOP)
+        try: b.run(only)
+        except (Stop, KeyboardInterrupt): log("정지")
+
+
+if __name__ == "__main__":
+    main()
