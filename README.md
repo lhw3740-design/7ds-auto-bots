@@ -101,13 +101,13 @@ DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono SurtBot.exe test frames/x.png
 ```
 cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/daily
 ```
-매출 정산 → AD BONUS 무료 룰렛 → 기사단 출석 → 사라스 6층 소탕 → 순찰대 → 소환전·섬멸전 Hell 6종 → 친구 코인 → 일일 임무 확인.
+매출 정산 → 기사단 출석 → 사라스 6층 소탕 → 순찰대 → 소환전·섬멸전 6종(인듀라 Extreme, 나머지 Hell, 첫 줄 추천 AI 초대) → 친구 코인 → 일일 임무 확인.
 주점(메인) 화면에서 시작. Python3 + numpy + Pillow.
 
 | 명령 | 동작 |
 |---|---|
 | `./run.sh` | 전체 실행. 오늘 이미 끝낸 작업은 건너뜀(`state/날짜.json`) |
-| `./run.sh --only guild,friends` | 고른 작업만 (sales, adbonus, guild, sarasu, patrol, annihil, friends, mission) |
+| `./run.sh --only guild,friends` | 고른 작업만 (sales, guild, sarasu, patrol, annihil, friends, mission) |
 | `./run.sh --dry` | 시험 실행: 소탕 시작·섬멸전 진행 직전에 취소 |
 | `./run.sh --force` | 오늘 기록 무시하고 다시 |
 | `./stop.sh` | 멈추기 (또는 실행 창에서 Ctrl+C) |

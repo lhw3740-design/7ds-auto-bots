@@ -309,7 +309,8 @@ class Bot:
         time.sleep(1.5)
         self.tap(270, 1340, "AI 초대 버튼")
         if self.wait(["search"], 6, dismiss=False):
-            time.sleep(0.8); self.tap(975, 831, "AI 초대(두 번째 줄)"); time.sleep(1.5)
+            # 사용자 결정 12-10: 둘째 줄 친구는 날마다 바뀜 → 첫 줄 '섬멸전 추천 AI (보스) 토벌지원'
+            time.sleep(0.8); self.tap(975, 640, "AI 초대(첫 줄: 섬멸전 추천 AI)"); time.sleep(1.5)
         else: log("  검색 창 안 열림")
         # 창 닫기 → 준비 완료 → 섬멸전 시작 (같은 자리)
         t0 = time.time(); started = False
@@ -330,8 +331,17 @@ class Bot:
         while time.time() - t0 < 2400:   # Hell은 AI와 둘이라 15분 넘게 걸림(12-10 인듀라 36턴 이상)
             self.check_stop(); time.sleep(2); self.grab()
             if self.has("victory"):
-                time.sleep(1.5); self.tap(540, 1815, "VICTORY 확인")
-                self.wait(["annihil"], 40); return "win"
+                # 확인 버튼은 VICTORY 연출·버프 안내가 끝난 뒤(약 6초) 나온다 → 버튼(vic_ok)이 보일 때만 누르고,
+                # 섬멸전 화면으로 돌아올 때까지 반복(12-10: 미리 누른 탭이 안 먹혀 결과창을 뒤로가기로 닫았음)
+                t1 = time.time()
+                while time.time() - t1 < 90:
+                    self.check_stop(); self.grab()
+                    if self.has("annihil"): break
+                    if self.has("vic_ok"): self.tap(540, 1805, "VICTORY 확인")
+                    time.sleep(1.5)
+                else:
+                    self.snap("after_victory_" + name)
+                return "win"
             if self.has("battle"):
                 lost_since = None
                 if not self.auto_on() and time.time() - last_auto > 6:
