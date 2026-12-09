@@ -96,8 +96,12 @@ class Bot:
             adb("shell", "input", "keyevent", "4"); log("  AR 설치 안내 창 닫음")
 
     # ---------- 인식 ----------
+    # 전투 화면 표시(battle)는 왼쪽 위 'Phase N' 글자라 페이즈 숫자가 바뀌면 0.75 정도로 떨어진다(12-10 인듀라 3페이즈).
+    # 전투가 아닌 화면은 0.12 이하라 기준을 낮춤.
+    LOOSE = {"battle": 0.65}
+
     def has(self, name, scr=None):
-        return self.v.has(self.scr if scr is None else scr, name)
+        return self.v.has(self.scr if scr is None else scr, name, ncc=self.LOOSE.get(name, vision.NCC_MIN))
 
     def auto_on(self):
         a = self.scr[0:120, 866:986]
@@ -109,8 +113,11 @@ class Bot:
         """어느 작업 중이든 나오면 넘겨야 하는 화면들. 눌렀으면 True"""
         if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); return True
         if self.has("daily_done"): self.tap(540, 1500, "일일 임무 완료 팝업"); return True
-        if self.has("quest_info"): self.tap(540, 1500, "QUEST INFO"); return True
-        if self.has("result"): self.tap(540, 1500, "RESULT"); return True
+        # RESULT·QUEST INFO는 빈 곳(녹화에서 사용자가 누른 자리)을 누른다.
+        # (540,1500)은 RESULT의 영웅 카드 자리라 사라스 소탕 뒤 다른 화면으로 빠졌음(12-10)
+        if self.has("quest_info"): self.tap(820, 1200, "QUEST INFO"); return True
+        if self.has("result"): self.tap(820, 1160, "RESULT"); return True
+        if self.has("reward_pop"): self.tap(367, 1610, "REWARD 알림 닫기"); return True  # 순찰 보상 획득 뒤(12-10)
         if self.has("majin"): self.tap(540, 1500, "마신침공"); return True
         if self.has("enemy_info"): self.tap(621, 1676, "적 정보 확인"); return True
         return False
@@ -196,11 +203,18 @@ class Bot:
         return True
 
     def open_quest(self):
-        self.go_main()
-        self.tap(975, 1330, "전투")   # 전투 메뉴: 시즌/이벤트 | 일일 | 주간 (던전·순찰대·섬멸전)
-        if self.wait(["quest"], 8): return True
-        self.tap(540, 240, "일일 탭")
-        return self.wait(["quest"], 6) is not None
+        # 전투 메뉴: 시즌/이벤트 | 일일 | 주간 (던전·순찰대·섬멸전).
+        # 시즌/이벤트 탭으로 열릴 때가 있고(12-10), 주점에서 첫 탭이 안 먹힐 때도 있어(12-10 섬멸전) 3번까지 다시 한다.
+        for i in range(3):
+            self.go_main()
+            self.tap(975, 1330, "전투")
+            n = self.wait(["quest", "back"], 8)
+            if n == "quest": return True
+            if n == "back":
+                time.sleep(1)
+                self.tap(540, 240, "일일 탭")
+                if self.wait(["quest"], 6): return True
+        return False
 
     def t_sarasu(self):
         if not self.open_quest(): self.snap("quest"); return False
@@ -219,6 +233,7 @@ class Bot:
         self.tap(586, 1575, "소탕 시작")
         time.sleep(3)
         ok = self.wait(["sarasu"], 60) is not None
+        if not ok: self.snap("sarasu_after")
         self.go_main()
         return ok
 
@@ -253,6 +268,8 @@ class Bot:
                 if self.dry: log("  [dry] 소환전 소탕 창까지 확인 → 중단"); self.go_main(); return True
                 self.tap(578, 1572, "소환전 소탕 시작"); time.sleep(3)
             elif self.has("summon"): self.tap(883, 1666, "소환전 소탕하기")
+            # 그날 첫 방문: '섬멸전 개방 0%' + 입장 버튼 화면(12-10) → 입장(녹화에서 사용자도 576,1712를 누름)
+            elif self.has("summon_gate"): self.tap(540, 1712, "소환전 입장")
             else: self.dismiss()
         if not ok: self.snap("annihil"); log("  섬멸전 화면 안 열림"); self.go_main(); return False
         res = self.state.get("bosses", {})
@@ -284,7 +301,7 @@ class Bot:
             self.tap(360, 1080, "[dry] 취소"); time.sleep(1.5); self.tap(70, 65, "뒤로"); time.sleep(2)
             return "dry"
         self.tap(712, 1075, "섬멸전 진행 확인")
-        if not self.wait(["lobby", "ai_btn"], 60): self.snap("nolobby_" + name); return "skip"
+        if not self.wait(["lobby", "ai_btn", "lobby_start"], 60): self.snap("nolobby_" + name); return "skip"
         time.sleep(1.5)
         self.tap(270, 1340, "AI 초대 버튼")
         if self.wait(["search"], 6, dismiss=False):
@@ -295,14 +312,18 @@ class Bot:
         while time.time() - t0 < 60:
             self.check_stop(); self.grab()
             if self.has("battle"): started = True; break
-            if self.has("lobby") or self.has("search"): self.tap(540, 1790, "준비 완료/시작")
+            # 첫 탭 = 검색 창 닫기/준비 완료, 둘 다 준비되면 버튼이 '섬멸전 시작'(lobby_start)으로 바뀜 → 한 번 더(12-10)
+            if self.has("lobby") or self.has("search") or self.has("lobby_start"): self.tap(540, 1790, "준비 완료/시작")
             self.check_ar()
             time.sleep(2.5)
         if not started and not self.wait(["battle"], 60, dismiss=False):
             self.snap("nobattle_" + name); log("  전투 시작 확인 못 함"); return "skip"
-        # 전투: AUTO 켜고 VICTORY까지
+        return self.fight(name)
+
+    def fight(self, name):
+        """전투: AUTO 켜고 VICTORY까지"""
         t0 = time.time(); last_auto = 0; lost_since = None
-        while time.time() - t0 < 900:
+        while time.time() - t0 < 2400:   # Hell은 AI와 둘이라 15분 넘게 걸림(12-10 인듀라 36턴 이상)
             self.check_stop(); time.sleep(2); self.grab()
             if self.has("victory"):
                 time.sleep(1.5); self.tap(540, 1815, "VICTORY 확인")

@@ -23,3 +23,4 @@ daily/frames/
 daily/state/
 daily/stop
 __pycache__/
+daily/run_out.txt
