@@ -202,8 +202,10 @@ namespace RatBot
             foreach (string name in new string[] { "topResumedActivity", "mResumedActivity" })
                 foreach (string line in activities.Split('\n'))
                     if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*" + name + @"\s*[:=]"))
+                        // 12-10: 플레이 스토어가 다시 켜져 있으면 게임 안 창 대신 스토어의 "Google Play Services for AR" 설치 페이지
+                        // (com.android.vending/...SystemServicesActivity)로 넘어간다 → 봇은 스토어를 쓸 일이 없으니 스토어 화면이면 같이 뒤로가기.
                         return System.Text.RegularExpressions.Regex.IsMatch(line,
-                            @"\s" + System.Text.RegularExpressions.Regex.Escape(component) + @"(?=\s|})");
+                            @"\s(" + System.Text.RegularExpressions.Regex.Escape(component) + @"|com\.android\.vending/\S+)(?=\s|})");
             return false;
         }
 
