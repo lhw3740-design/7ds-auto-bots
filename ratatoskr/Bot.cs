@@ -176,16 +176,20 @@ namespace RatBot
                     // 12-08 19:05~19:12 (x2 LOSE): P3 boss went straight to R without passing L/C, so its 80% damage cut stayed on;
                     // the bot fired ults at it every turn (hp 100 -> 99, 7+ turns) until the party died. If the last kill turn at R
                     // left the boss hp where it was, the cut is still on -> move it with the Jor ult instead (random spot).
-                    if (Phase == 3 && f1KillTurn >= 0 && f1KillTurn != turn && sc.HpPct >= 0 && f1KillHp >= 0 && sc.HpPct >= f1KillHp - 5)
+                    // user 2026-12-10: "오른쪽으로 움직인 뒤 다음 턴에 보스를 바로 죽여야 해. 그렇지 않으면 그 바로 다음 턴에 디버프를 제외한
+                    // 모든 스킬이 잠겨서 못 쓰는데, 데미지 센 디버프 스킬이 이 팀엔 없다 -> 못 죽였으면 바로 그 판 포기하고 다시 시작."
+                    // (12-10 15:15·16:09 1층 3페이즈 2연패: R에서 17턴 동안 hp 100, 필살기도 잠겨 안 나감.
+                    //  예전 12-08 규칙 '요르 필살기로 다시 옮기기'는 잠긴 뒤라 효과 없었음 -> 대체)
+                    if (Phase == 3 && f1KillTurn >= 0 && f1KillTurn != turn)
                     {
-                        c = Pick(sc, new string[] { "ULTJ" });
-                        if (c != null) { f1KillTurn = -1; f1KillHp = -1; killTurnPhase = -1; return CardAct(c, 2, true, "F1P3 kill turn did no damage (hp " + sc.HpPct + ") -> jor ult to move boss"); }
+                        Act rr = new Act(); rr.Kind = "RESTART"; rr.Why = "F1P3 boss survived the kill turn at R -> skills locked, give up (user rule)"; return rr;
                     }
                     if (f1KillTurn != turn) { f1KillTurn = turn; f1KillHp = sc.HpPct; }
                     killTurnPhase = Phase;
-                    string[] prefs = Phase == 1
-                        ? new string[] { "GAW_S1", "ODIN_S1", "ODIN_S2", "GAW_S2", "TYR_S1", "TYR_S2", "JOR_S1", "ULTX" }
-                        : new string[] { "ODIN_S2", "GAW_S2", "ULTX", "GAW_S1", "ODIN_S1", "TYR_S1", "TYR_S2", "JOR_S1" };   // 12-06 loop: P3 kill turn used 2 ults then merged the singles away -> phase not cleared, restart x2   // ULTX: the Jor ult would move the boss off R again (live run 12-06)
+                    // user 2026-12-10: 보스가 오른쪽(R)에 있으면 근거리 스킬은 회피당한다 -> 원거리만.
+                    //   원거리 = 오딘 전체기(ODIN_S2), 가웨인 전체기(GAW_S2), 요르 1·2스킬(약함 -> 마지막). 필살기는 회피 무시.
+                    //   근거리 = 티르 1·2스킬, 오딘·가웨인 단일기(원거리 목록에 없음). ULTX: 요르 필살기는 보스를 다시 옮겨서 제외.
+                    string[] prefs = new string[] { "ODIN_S2", "GAW_S2", "ULTX", "JOR_S1", "JOR_S2" };   // 12-06 loop: P3 kill turn used 2 ults then merged the singles away -> phase not cleared, restart x2   // ULTX: the Jor ult would move the boss off R again (live run 12-06)
                     c = Pick(sc, prefs);
                     if (c != null) return CardAct(c, 2, true, "F1 kill");
                     return MoveAct(sc, null, "F1 kill no card");
