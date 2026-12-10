@@ -926,7 +926,9 @@ namespace RatBot
                         if (r == "NOSTART") { Log.W("could not enter battle -> stop"); return; }
                         if (r == "RESTART") GiveUp();
                         fails++; stFails = fails; SaveState(fl, 0);
-                        if (fails >= 3) { Log.W("3 fails in a row on floor " + fl + " -> stop"); stopAuto = true; return; }
+                        // user 2026-12-10: 라타토스크는 운으로 지는 일이 많아 '3연패 정지' 규칙 삭제 -> 같은 층 계속 재도전.
+                        // 행동력이 떨어지면 입장 실패(NOSTART)로 멈춘다.
+                        Log.W("fails in a row on floor " + fl + ": " + fails + " (no stop rule)");
                     }
                 }
                 if (stopAuto) return;

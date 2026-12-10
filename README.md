@@ -23,7 +23,7 @@ open /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude           # Finder로 
 - 명령은 **각 봇 폴더 안에서** 실행한다 (`cd ratatoskr` / `cd surt`).
 - 진행 상황: `tail -f log.txt` (턴마다 인식 결과·행동·이유). 명령 응답은 `out.txt`.
 - 봇은 한 번에 하나만 돌린다(게임 화면이 하나뿐). 다른 봇을 켜기 전에 돌던 봇을 `./stop_bot.sh quit`.
-- AUTO는 꺼 두고 시작. 구매·다이아는 쓰지 않고 무료 행동력 물약만 쓴다. 한 층에서 3번 연속 지면 멈춘다.
+- AUTO는 꺼 두고 시작. 구매·다이아는 쓰지 않고 무료 행동력 물약만 쓴다. 한 층에서 3번 연속 지면 멈춘다(라타토스크는 예외: 계속 재도전).
 
 ---
 
@@ -47,7 +47,7 @@ cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/ratatoskr
 
 **자동 복구:** 서버는 launchd 작업(`com.7ds.ratatoskr`)으로 떠서 터미널을 닫아도 꺼지지 않는다.
 서버가 진행 중에 사라지면 감시기(`tools/supervise.sh`)가 같은 회차·층·페이즈·연패 수로 최대 3번 다시 띄운다
-(`log.txt`의 `supervise:` 줄). 정지·완료·3연패면 복구하지 않는다.
+(`log.txt`의 `supervise:` 줄). 정지·완료면 복구하지 않는다.
 
 **`cmd.txt` 직접 명령** (서버가 떠 있을 때, 마지막 줄이 `end`):
 ```
