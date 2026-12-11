@@ -261,7 +261,10 @@ class Bot:
         if self.dry: self.tap(930, 291, "[dry] 소탕 창 닫기"); time.sleep(1.5); self.go_main(); return True
         self.tap(810, 1245, "MAX"); time.sleep(1)
         self.tap(586, 1575, "소탕 시작")
-        time.sleep(3)
+        time.sleep(3); self.grab()
+        # 12-11: 오늘 이미 소탕해 열쇠가 없으면 '열쇠가 부족해 입장할 수 없습니다' 창 → 취소(확인은 구매로 갈 수 있어 안 누름), 완료로 봄
+        if self.has("nokey"):
+            self.tap(368, 1055, "열쇠 부족 → 취소(오늘 소탕 끝)"); time.sleep(1.5); self.go_main(); return True
         ok = self.wait(["sarasu"], 60) is not None
         if not ok: self.snap("sarasu_after")
         self.go_main()
@@ -304,10 +307,14 @@ class Bot:
         if not ok: self.snap("annihil"); log("  섬멸전 화면 안 열림"); self.go_main(); return False
         res = self.state.get("bosses", {})
         for name, bx, by in BOSSES:
-            if res.get(name) in ("win", "lose", "skip") and not self.force: continue
+            # 사용자 12-11: 인듀라를 건너뛰지 말 것 → 'skip'(입장·전투 시작 실패 등)은 다음 실행에서 다시 시도.
+            # 건너뛰는 건 이긴 보스(win), 진 보스(lose, 12-09 사용자 결정), 오늘 횟수를 이미 쓴 보스(done)뿐.
+            if res.get(name) in ("win", "lose", "done") and not self.force: continue
             r = self.boss(name, bx, by); log("  섬멸전 %s: %s" % (name, r))
             if not self.dry: res[name] = r; self.done("bosses", res)
         self.go_main()
+        left = [n for n, _, _ in BOSSES if res.get(n) not in ("win", "lose", "done")]
+        if left: log("  섬멸전 남은 보스: " + ", ".join(left) + " → 다음 실행에서 다시"); return False
         return True
 
     def boss(self, name, bx, by):
@@ -316,7 +323,7 @@ class Bot:
         if not self.wait(["annihil"], 20): return "skip"
         self.tap(bx, by, "보스 " + name); time.sleep(2.5); self.grab()
         if self.has("enemy_info"): self.tap(621, 1676, "적 정보 확인"); time.sleep(1.5); self.grab()
-        if self.has("annihil"): log("  %s 입장 안 됨(횟수 없음?)" % name); return "skip"
+        if self.has("annihil"): log("  %s 입장 안 됨(오늘 횟수 이미 씀)" % name); return "done"
         hit = None
         for sw in (None, (956, 1589, 87, 1576), (87, 1576, 956, 1589), (87, 1576, 956, 1589)):
             if sw: self.swipe(*sw); time.sleep(1.5)
@@ -404,7 +411,8 @@ class Bot:
         log("=== 일일 봇 시작 (%s) ===" % (",".join(only) if only else "전체"))
         for t in TASKS:
             if only and t not in only: continue
-            if self.state.get(t) is True and not self.force: log("[%s] 오늘 이미 함 → 건너뜀" % t); continue
+            # mission(일일 임무 화면 띄우기)은 마지막 결과 확인용이라 매번 함(사용자 12-11)
+            if t != "mission" and self.state.get(t) is True and not self.force: log("[%s] 오늘 이미 함 → 건너뜀" % t); continue
             log("[%s] 시작" % t)
             try:
                 ok = getattr(self, "t_" + t)()
@@ -416,7 +424,15 @@ class Bot:
             else:
                 try: self.go_main()
                 except Stop: raise
-        log("=== 일일 봇 끝 ===")
+        names = {"sales": "매출 정산", "adbonus": "AD BONUS", "guild": "기사단 출석", "sarasu": "사라스 소탕", "patrol": "순찰대",
+                 "annihil": "섬멸전", "friends": "친구 코인", "mission": "일일 임무"}
+        log("--- 오늘 결과 ---")
+        for t in TASKS:
+            log("  %-10s %s" % (names.get(t, t), "완료" if self.state.get(t) is True else "안 됨"))
+        b = self.state.get("bosses", {})
+        if b: log("  섬멸전: " + ", ".join("%s %s" % (n, {"win": "승", "lose": "패", "done": "이미 함"}.get(b.get(n), "남음")) for n, _, _ in BOSSES))
+        log("  돌림판: %d/5" % self.state.get("roulette", 0))
+        log("=== 일일 봇 끝 (화면: 일일 임무) ===")
 
 
 def main():
