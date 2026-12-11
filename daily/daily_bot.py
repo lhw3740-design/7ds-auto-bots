@@ -136,6 +136,8 @@ class Bot:
         """어느 작업 중이든 나오면 넘겨야 하는 화면들. 눌렀으면 True"""
         if self.has("adfree") or self.has("reward_ad") or (self.has("skip") and self.has("ad_close")): return self.roulette()
         if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); return True
+        # 12-12: 아이템 창고 가득 → '다이아로 창고 확장' 창. 초록(다이아) 버튼은 절대 안 누르고 X로 닫음
+        if self.has("inv_full"): self.inv_full = True; self.tap(860, 675, "창고 가득 창 X(다이아 안 씀)"); return True
         # 12-11: 다른 사람의 '이벤트 협동전 초대' 창이 아무 때나 뜸 → 나중에 보기(수락 안 함)
         if self.has("invite_pop"): self.tap(368, 1560, "협동전 초대 → 나중에 보기"); return True
         if self.has("daily_done"): self.tap(540, 1500, "일일 임무 완료 팝업"); return True
@@ -329,6 +331,8 @@ class Bot:
             # 건너뛰는 건 이긴 보스(win), 진 보스(lose, 12-09 사용자 결정), 오늘 횟수를 이미 쓴 보스(done)뿐.
             if res.get(name) in ("win", "lose", "done") and not self.force: continue
             r = self.boss(name, bx, by); log("  섬멸전 %s: %s" % (name, r))
+            if r == "invfull":
+                log("  아이템 창고가 가득 참 → 섬멸전 중단. 아이템을 팔거나 정리한 뒤 다시 실행하세요"); break
             if not self.dry: res[name] = r; self.done("bosses", res)
         self.go_main()
         left = [n for n, _, _ in BOSSES if res.get(n) not in ("win", "lose", "done")]
@@ -352,7 +356,12 @@ class Bot:
             self.snap("nohell_" + name); log("  %s %s 카드 못 찾음" % (name, diff))
             self.tap(70, 65, "뒤로"); return "skip"
         self.tap(hit[0], hit[1] - 180, "%s (ncc %.2f)" % (diff, hit[2]))
-        if not self.wait(["ann_confirm"], 5, dismiss=False):
+        n = self.wait(["ann_confirm", "inv_full"], 5, dismiss=False)
+        if n == "inv_full":
+            # 12-12: 창고가 가득 차면 섬멸전 입장 때 '다이아로 창고 확장' 창이 뜸 → X로 닫고 섬멸전 전체 중단(사용자가 아이템 정리해야 함)
+            self.inv_full = True; self.snap("invfull_" + name)
+            self.tap(860, 675, "창고 가득 창 X(다이아 안 씀)"); time.sleep(1.5); self.tap(70, 65, "뒤로"); return "invfull"
+        if not n:
             self.snap("noconfirm_" + name); self.tap(70, 65, "뒤로"); return "skip"
         if self.dry:
             self.tap(360, 1080, "[dry] 취소"); time.sleep(1.5); self.tap(70, 65, "뒤로"); time.sleep(2)
@@ -451,6 +460,7 @@ class Bot:
         names = {"sales": "매출 정산", "adbonus": "AD BONUS", "guild": "기사단 출석", "sarasu": "사라스 소탕", "patrol": "순찰대",
                  "annihil": "섬멸전", "friends": "친구 코인", "mission": "일일 임무"}
         log("--- 오늘 결과 ---")
+        if getattr(self, "inv_full", False): log("  ※ 아이템 창고 가득 참 — 정리해야 섬멸전 진행 가능")
         for t in TASKS:
             log("  %-10s %s" % (names.get(t, t), "완료" if self.state.get(t) is True else "안 됨"))
         b = self.state.get("bosses", {})
