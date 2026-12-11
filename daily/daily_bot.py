@@ -141,7 +141,13 @@ class Bot:
         if self.has("daily_done"): self.tap(540, 1500, "일일 임무 완료 팝업"); return True
         # RESULT·QUEST INFO는 빈 곳(녹화에서 사용자가 누른 자리)을 누른다.
         # (540,1500)은 RESULT의 영웅 카드 자리라 사라스 소탕 뒤 다른 화면으로 빠졌음(12-10)
-        if self.has("quest_info"): self.tap(820, 1200, "QUEST INFO"); return True
+        # 12-12: 퀘스트 줄이 2개(소환전 클리어+행동력 소모)면 박스가 y 780~1340까지 내려와 (820,1200)이 박스 안이라 안 닫혀 무한 반복
+        # → 박스 아래 빈 곳(900,1420, 실기 확인). 그래도 계속 보이면 다른 빈 곳을 돌아가며 누른다.
+        if self.has("quest_info"):
+            self.qi_n = getattr(self, "qi_n", 0) + 1
+            pts = [(900, 1420), (900, 1420), (950, 250), (540, 1880), (820, 1200)]
+            x, y = pts[(self.qi_n - 1) % len(pts)]
+            self.tap(x, y, "QUEST INFO"); return True
         if self.has("result"): self.tap(820, 1160, "RESULT"); return True
         if self.has("reward_pop"): self.tap(367, 1610, "REWARD 알림 닫기"); return True  # 순찰 보상 획득 뒤(12-10)
         if self.has("majin"): self.tap(540, 1500, "마신침공"); return True
@@ -267,7 +273,17 @@ class Bot:
         # 12-11: 오늘 이미 소탕해 열쇠가 없으면 '열쇠가 부족해 입장할 수 없습니다' 창 → 취소(확인은 구매로 갈 수 있어 안 누름), 완료로 봄
         if self.has("nokey"):
             self.tap(368, 1055, "열쇠 부족 → 취소(오늘 소탕 끝)"); time.sleep(1.5); self.go_main(); return True
-        ok = self.wait(["sarasu"], 60) is not None
+        # 12-12: 소탕 뒤 AD BONUS 돌림판 5회가 dismiss 안에서 2분 넘게 걸려 60초 대기가 끝나 실패로 잡힘 → 넉넉히 기다리고,
+        # 소탕 결과(RESULT)나 돌림판을 봤으면 소탕은 된 것으로 본다.
+        seen = {"v": False}
+        t0 = time.time(); ok = False
+        while time.time() - t0 < 300:
+            self.check_stop(); self.grab()
+            if self.has("sarasu"): ok = True; break
+            if self.has("result") or self.has("adfree") or self.has("reward_ad") or self.has("ad_close"): seen["v"] = True
+            if not self.dismiss(): self.check_ar()
+            time.sleep(1.0)
+        if not ok and seen["v"]: log("  사라스 화면으로는 못 돌아왔지만 소탕 결과를 봄 → 완료"); ok = True
         if not ok: self.snap("sarasu_after")
         self.go_main()
         return ok
