@@ -136,6 +136,8 @@ class Bot:
         """어느 작업 중이든 나오면 넘겨야 하는 화면들. 눌렀으면 True"""
         if self.has("adfree") or self.has("reward_ad") or (self.has("skip") and self.has("ad_close")): return self.roulette()
         if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); return True
+        # 12-11: 다른 사람의 '이벤트 협동전 초대' 창이 아무 때나 뜸 → 나중에 보기(수락 안 함)
+        if self.has("invite_pop"): self.tap(368, 1560, "협동전 초대 → 나중에 보기"); return True
         if self.has("daily_done"): self.tap(540, 1500, "일일 임무 완료 팝업"); return True
         # RESULT·QUEST INFO는 빈 곳(녹화에서 사용자가 누른 자리)을 누른다.
         # (540,1500)은 RESULT의 영웅 카드 자리라 사라스 소탕 뒤 다른 화면으로 빠졌음(12-10)
@@ -324,6 +326,7 @@ class Bot:
         self.tap(bx, by, "보스 " + name); time.sleep(2.5); self.grab()
         if self.has("enemy_info"): self.tap(621, 1676, "적 정보 확인"); time.sleep(1.5); self.grab()
         if self.has("annihil"): log("  %s 입장 안 됨(오늘 횟수 이미 씀)" % name); return "done"
+        if self.dismiss(): time.sleep(1.5); self.grab()
         hit = None
         for sw in (None, (956, 1589, 87, 1576), (87, 1576, 956, 1589), (87, 1576, 956, 1589)):
             if sw: self.swipe(*sw); time.sleep(1.5)
@@ -391,9 +394,11 @@ class Bot:
         self.snap("timeout_" + name); return "lose"
 
     def t_friends(self):
-        self.go_main()
-        self.tap(*NAV["메뉴"], why="메뉴")
-        if not self.wait(["menu"], 6): self.snap("menu"); return False
+        for i in range(2):   # 12-11: 첫 탭이 협동전 초대 창 등에 먹힘 → 한 번 더
+            self.go_main()
+            self.tap(*NAV["메뉴"], why="메뉴")
+            if self.wait(["menu"], 6): break
+        else: self.snap("menu"); return False
         self.tap(780, 450, "친구")
         if not self.wait(["friends"], 6): self.snap("friends"); return False
         self.tap(450, 1650, "모두 보내기"); time.sleep(2.5)
@@ -402,7 +407,10 @@ class Bot:
 
     def t_mission(self):
         self.go_main()
-        self.tap(770, 379, "일일 임무")
+        # 12-11: 오른쪽 임무 목록에 스토리 줄(<제163화>)이 생기면 '일일 임무' 줄이 아래로 밀림(y 379 → 411) → 글자를 찾아서 누름
+        hit = self.v.find_x(self.scr, "mission_btn", 150, 700, x0=600, ncc=0.65)
+        x, y = (hit[0], hit[1]) if hit else (770, 379)
+        self.tap(x, y, "일일 임무" + (" (찾음 %.2f)" % hit[2] if hit else " (기본 자리)"))
         ok = self.wait(["mission"], 8) is not None
         time.sleep(1); self.grab(); log("  일일 임무 화면: " + self.snap("mission"))
         return ok
