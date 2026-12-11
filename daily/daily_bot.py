@@ -95,7 +95,8 @@ class Bot:
         if time.time() - self.last_ar < 5: return
         self.last_ar = time.time()
         acts = adb("shell", "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
-        if "com.google.ar.core.InstallActivity" in acts:
+        # 12-11: 플레이 스토어가 켜져 있으면 스토어의 'Google Play Services for AR' 페이지(com.android.vending)로 넘어감 → 그것도 닫기
+        if "com.google.ar.core.InstallActivity" in acts or "com.android.vending/" in acts:
             adb("shell", "input", "keyevent", "4"); log("  AR 설치 안내 창 닫음")
 
     # ---------- 인식 ----------
@@ -112,8 +113,28 @@ class Bot:
         y = (a[..., 0] > 200) & (a[..., 1] > 150) & (a[..., 2] < 90) & ring
         return int(y.sum()) > 150
 
+    def roulette(self):
+        """SP 던전 AD BONUS 돌림판(사라스 소탕 뒤 뜸, '1일 5회 무료'). 사용자 요청 12-11: 닫지 말고 아래 초록 AD FREE 버튼으로
+        5번 돌려 보상 받기. 무료 회수가 끝나면(초록 버튼 대신 광고 버튼) 닫는다. 다이아 버튼은 누르지 않음."""
+        spins = self.state.get("roulette", 0); t0 = time.time()
+        log("  AD BONUS 돌림판 (오늘 %d회 돌림)" % spins)
+        while time.time() - t0 < 240:
+            self.check_stop(); self.grab()
+            if self.has("reward_ad"): self.tap(700, 1630, "보상 받기")
+            elif self.has("skip"): self.tap(540, 1606, "SKIP")
+            elif self.has("adfree") and spins < 5:
+                spins += 1; self.done("roulette", spins); self.tap(540, 1640, "돌림판 무료 %d/5" % spins)
+            elif self.has("adfree") or self.has("ad_close"):
+                self.tap(960, 135, "돌림판 닫기(%d회 끝)" % spins); time.sleep(1.5); return True
+            else:
+                self.check_ar()
+                if time.time() - t0 > 20 and not (self.has("adfree") or self.has("ad_close")): return True
+            time.sleep(1.3)
+        return True
+
     def dismiss(self):
         """어느 작업 중이든 나오면 넘겨야 하는 화면들. 눌렀으면 True"""
+        if self.has("adfree") or self.has("reward_ad") or (self.has("skip") and self.has("ad_close")): return self.roulette()
         if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); return True
         if self.has("daily_done"): self.tap(540, 1500, "일일 임무 완료 팝업"); return True
         # RESULT·QUEST INFO는 빈 곳(녹화에서 사용자가 누른 자리)을 누른다.
@@ -147,9 +168,13 @@ class Bot:
             if self.is_main(): return True
             if self.dismiss(): time.sleep(1.5); continue
             if self.has("sidemenu"): self.tap(105, 1605, "사이드 메뉴 닫기")
-            elif self.has("ad_close"): self.tap(960, 135, "AD BONUS 닫기")
+            elif self.has("ad_close"): self.roulette()
             elif self.has("guildwar"): self.tap(1001, 240, "대항전 창 닫기")
             elif self.has("back"): self.tap(70, 65, "뒤로")
+            # 12-11: 전투 중 뒤로가기 = '정말 전투를 포기하겠습니까?' 창 → 전투 중이면 누르지 않고 전투를 끝까지 진행
+            elif self.has("battle") or self.has("surrender"):
+                if self.has("surrender"): self.tap(380, 1148, "포기 창 취소")
+                else: log("  전투 중 → 전투 계속"); self.fight("(진행 중)")
             else: adb("shell", "input", "keyevent", "4"); log("  뒤로가기 키")
             time.sleep(2)
         self.snap("no_main"); log("주점 화면으로 못 돌아옴 → 중단")
@@ -192,9 +217,11 @@ class Bot:
         return True
 
     def t_guild(self):
-        self.go_main()
-        self.tap(838, 1318, "기사단")
-        n = self.wait(["guildwar", "guild_info"], 8)
+        for i in range(2):   # 12-11: 첫 탭이 안 먹힘 → 한 번 더
+            self.go_main()
+            self.tap(838, 1318, "기사단")
+            n = self.wait(["guildwar", "guild_info"], 8)
+            if n: break
         if n == "guildwar":
             self.tap(1001, 240, "대항전 창 닫기"); n = self.wait(["guild_info"], 6)
         if n != "guild_info": self.snap("guild"); log("  기사단 화면 안 열림"); return False
@@ -322,7 +349,9 @@ class Bot:
             self.check_ar()
             time.sleep(2.5)
         if not started and not self.wait(["battle"], 60, dismiss=False):
-            self.snap("nobattle_" + name); log("  전투 시작 확인 못 함"); return "skip"
+            self.snap("nobattle_" + name); log("  전투 시작 확인 못 함")
+            self.check_ar(); self.grab()
+            if not self.has("battle"): return "skip"
         return self.fight(name)
 
     def fight(self, name):
