@@ -377,7 +377,21 @@ class Bot:
             self.snap("nohell_" + name); log("  %s %s 카드 못 찾음" % (name, diff))
             self.tap(70, 65, "뒤로"); return "skip"
         self.tap(hit[0], hit[1] - 180, "%s (ncc %.2f)" % (diff, hit[2]))
-        n = self.wait(["ann_confirm", "inv_full"], 5, dismiss=False)
+        n = self.wait(["ann_confirm", "inv_full", "potion_pop"], 5, dismiss=False)
+        if n == "potion_pop":
+            # 12-14: 행동력이 모자라면 '행동력 회복 물약'(보유 물약, 무료) 창 → 수량 기본 1(+120)로 '사용'. 구매·다이아 아님.
+            # MAX는 안 누름. 한 번 실행에 2개까지만.
+            self.potions = getattr(self, "potions", 0) + 1
+            if self.potions > 2:
+                log("  행동력 물약 이미 2개 씀 → 그만"); self.tap(908, 590, "물약 창 X"); time.sleep(1.5); self.tap(70, 65, "뒤로"); return "skip"
+            self.snap("potion_" + name); self.tap(540, 1440, "행동력 회복 물약 1개 사용(+120)"); time.sleep(3)
+            for i in range(3):
+                self.grab()
+                if not self.dismiss(): break
+                time.sleep(1.5)
+            self.grab(); hit = self.v.find_x(self.scr, diff, 1590, 1770, step=2) or hit
+            self.tap(hit[0], hit[1] - 180, "%s 다시 (물약 사용 뒤)" % diff)
+            n = self.wait(["ann_confirm", "inv_full"], 5, dismiss=False)
         if n == "inv_full":
             # 12-12: 창고가 가득 차면 섬멸전 입장 때 '다이아로 창고 확장' 창이 뜸 → X로 닫고 섬멸전 전체 중단(사용자가 아이템 정리해야 함)
             self.inv_full = True; self.snap("invfull_" + name)
