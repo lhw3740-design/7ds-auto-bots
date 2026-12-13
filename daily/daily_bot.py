@@ -104,8 +104,13 @@ class Bot:
     # 전투가 아닌 화면은 0.12 이하라 기준을 낮춤.
     LOOSE = {"battle": 0.65}
 
+    # 12-13: SP던전 제목 뒤 성 배경이 바뀌어(어두운 쪽으로 이동) 글자는 같아도 색 차이 39 > 32 → 사라스가 '목록 안 열림'으로 실패.
+    # 제목 글자 NCC는 0.88로 충분하고 다른 화면은 0.3 이하라 색 기준만 넓힘.
+    LOOSE_MAD = {"sp_list": 70}
+
     def has(self, name, scr=None):
-        return self.v.has(self.scr if scr is None else scr, name, ncc=self.LOOSE.get(name, vision.NCC_MIN))
+        return self.v.has(self.scr if scr is None else scr, name, ncc=self.LOOSE.get(name, vision.NCC_MIN),
+                          mad=self.LOOSE_MAD.get(name, vision.MAD_MAX))
 
     def auto_on(self):
         a = self.scr[0:120, 866:986]
