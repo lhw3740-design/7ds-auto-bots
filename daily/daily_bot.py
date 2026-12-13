@@ -28,7 +28,7 @@ STATE_DIR = os.path.join(HERE, "state")
 STOP = os.path.join(HERE, "stop")
 
 # adbonus: 12-10부터 AD BONUS 아이콘이 뽑기 화면(다이아 뽑기 버튼)으로 연결 → 사용자 요청으로 기본 순서에서 뺌(--only adbonus로만)
-TASKS = ["sales", "guild", "sarasu", "patrol", "annihil", "friends", "mission"]
+TASKS = ["sales", "ale", "guild", "gacha", "sarasu", "patrol", "annihil", "friends", "mission"]
 # 섬멸전 보스: 사용자가 한 순서, 섬멸전 화면에서 카드 위치
 BOSSES = [("인듀라", 887, 1250), ("원초의마신", 553, 1250), ("벨모스", 187, 1250),
           ("하우렉스", 887, 700), ("회색마신", 553, 700), ("붉은마신", 203, 700)]
@@ -423,6 +423,48 @@ class Bot:
                 self.snap("after_" + name); self.tap(540, 1815, "결과 화면 확인(추정)"); lost_since = time.time()
         self.snap("timeout_" + name); return "lose"
 
+    def t_ale(self):
+        """바냐 에일 획득(사용자 12-13): 주점 카운터의 술통 위 말풍선. 받을 게 없으면 말풍선에 금지 표시(`ale_none`, 9015).
+        받을 수 있을 때 화면은 아직 못 봄 → 말풍선을 누르고 뜨는 창은 공통 처리(dismiss), 전후 화면을 frames/에 저장.
+        술통은 무료 보상이라 눌러도 소모 없음."""
+        self.go_main()
+        if self.has("ale_none"): log("  술통에 받을 에일 없음(이미 받음)"); return True
+        self.snap("ale_before")
+        for i in range(3):
+            self.tap(370, 700, "바냐 에일 술통 말풍선"); time.sleep(2.5); self.grab(); self.snap("ale_after%d" % i)
+            for j in range(6):
+                if not self.dismiss(): break
+                time.sleep(1.2); self.grab()
+            if not self.is_main():
+                self.tap(540, 1700, "에일 획득 창 닫기"); time.sleep(1.5)
+            self.go_main()
+            if self.has("ale_none"): log("  바냐 에일 받음"); return True
+        log("  술통 말풍선이 그대로 → 화면 확인 필요(frames/ale_*)"); return False
+
+    def t_gacha(self):
+        """캐릭터 무료 뽑기 2회(사용자 12-13): 뽑기 → <일곱개의 대죄> 뽑기 배너 → '1회 뽑기'를 누르면 무료로 뜬다고 함.
+        무료일 때 화면을 아직 못 봄 → 구매·다이아 금지 규칙 때문에 무료 표시가 등록(anchors/gacha_free.png)되기 전엔 누르지 않고
+        배너 화면만 저장한다. 1회 뽑기 버튼이 평소(다이아 3) 모양과 다르면 그것도 기록."""
+        self.go_main()
+        self.tap(620, 1870, "뽑기"); time.sleep(4); self.grab()
+        for i in range(3):   # 들어갈 때 광고 창(아래 '오늘은 그만보기')이 뜸 → X
+            if not self.has("gacha_pop"): break
+            self.tap(1030, 128, "뽑기 광고 창 X"); time.sleep(2.5); self.grab()
+        found = False
+        for i in range(14):
+            self.check_stop(); self.grab()
+            if self.has("gacha_7ds"): found = True; break
+            self.tap(1040, 830, "다음 배너"); time.sleep(3)
+        if not found:
+            self.snap("gacha_nobanner"); log("  <일곱개의 대죄> 뽑기 배너 못 찾음"); self.tap(110, 1870, "주점"); time.sleep(3); return False
+        n = self.state.get("gacha", 0)
+        paid = self.has("gacha_paid1")
+        self.snap("gacha_7ds")
+        # TODO(무료 화면 받은 뒤): 1회 뽑기 → 무료 표시(gacha_free) 확인 → 무료 버튼만 누름, 아니면 취소. 그 전엔 절대 안 누름.
+        log("  무료 뽑기 화면 미등록 → 누르지 않음(1회 뽑기 버튼: %s, 오늘 %d/2)" % ("평소 다이아 3" if paid else "평소와 다름!", n))
+        self.tap(110, 1870, "주점"); time.sleep(3)
+        return False
+
     def t_friends(self):
         for i in range(2):   # 12-11: 첫 탭이 협동전 초대 창 등에 먹힘 → 한 번 더
             self.go_main()
@@ -462,7 +504,7 @@ class Bot:
             else:
                 try: self.go_main()
                 except Stop: raise
-        names = {"sales": "매출 정산", "adbonus": "AD BONUS", "guild": "기사단 출석", "sarasu": "사라스 소탕", "patrol": "순찰대",
+        names = {"ale": "바냐 에일", "gacha": "무료 뽑기", "sales": "매출 정산", "adbonus": "AD BONUS", "guild": "기사단 출석", "sarasu": "사라스 소탕", "patrol": "순찰대",
                  "annihil": "섬멸전", "friends": "친구 코인", "mission": "일일 임무"}
         log("--- 오늘 결과 ---")
         if getattr(self, "inv_full", False): log("  ※ 아이템 창고 가득 참 — 정리해야 섬멸전 진행 가능")
@@ -470,6 +512,7 @@ class Bot:
             log("  %-10s %s" % (names.get(t, t), "완료" if self.state.get(t) is True else "안 됨"))
         b = self.state.get("bosses", {})
         if b: log("  섬멸전: " + ", ".join("%s %s" % (n, {"win": "승", "lose": "패", "done": "이미 함"}.get(b.get(n), "남음")) for n, _, _ in BOSSES))
+        log("  무료 뽑기: %d/2" % self.state.get("gacha", 0))
         log("  돌림판: %d/5" % self.state.get("roulette", 0))
         log("=== 일일 봇 끝 (화면: 일일 임무) ===")
 
