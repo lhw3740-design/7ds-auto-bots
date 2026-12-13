@@ -48,6 +48,8 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
   (닫으면 게임 로그에 UnavailableUserDeclinedInstallationException이 찍히고 전투는 정상 진행). 게임 패키지: `com.netmarble.nanakr`.
   버전 번호를 1·2000000000으로 바꾼 스텁도 모두 같은 이유로 막힘 → 설치로는 해결 불가 확정.
   직접 플레이용 자동 닫기 스크립트: `tools/ar-dismiss.sh` (1초마다 확인).
+  2026-12-14: 플레이 스토어가 켜진 상태에서 스토어 AR 페이지로 넘어간 4초 사이 안드로이드가 게임을 백그라운드 CPU 초과(phantom 프로세스)로 죽임
+  → 사용자 승인으로 `hd-adb shell settings put global settings_enable_monitor_phantom_procs false` (되돌리기: `true`).
 - ADB 포트가 5555가 아니면 `export RB_SERIAL=127.0.0.1:<포트>`, adb 위치가 특이하면 `export RB_ADB=...`.
 - 윈도우(BlueStacks 5)용 `.bat`도 그대로 남아 있다(`csc`로 빌드).
 - 맥에서 **처음 실행할 때는 반드시 `snap` 명령으로 화면을 떠서 인식부터 확인**한다. 카드·화면 판별 기준값(`cards.txt` 등)은

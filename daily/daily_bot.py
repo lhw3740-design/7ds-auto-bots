@@ -92,7 +92,7 @@ class Bot:
 
     def check_ar(self):
         """전투 입장 때 뜨는 AR 설치 안내 창(게임 안 InstallActivity) → 뒤로가기"""
-        if time.time() - self.last_ar < 5: return
+        if time.time() - self.last_ar < 2: return   # 12-14: 스토어로 넘어간 뒤 4초 만에 게임이 죽어서 5초 → 2초
         self.last_ar = time.time()
         acts = adb("shell", "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
         # 12-11: 플레이 스토어가 켜져 있으면 스토어의 'Google Play Services for AR' 페이지(com.android.vending)로 넘어감 → 그것도 닫기
@@ -102,11 +102,12 @@ class Bot:
     # ---------- 인식 ----------
     # 전투 화면 표시(battle)는 왼쪽 위 'Phase N' 글자라 페이즈 숫자가 바뀌면 0.75 정도로 떨어진다(12-10 인듀라 3페이즈).
     # 전투가 아닌 화면은 0.12 이하라 기준을 낮춤.
-    LOOSE = {"battle": 0.65}
+    LOOSE = {"battle": 0.65, "sleep": 0.6}
 
     # 12-13: SP던전 제목 뒤 성 배경이 바뀌어(어두운 쪽으로 이동) 글자는 같아도 색 차이 39 > 32 → 사라스가 '목록 안 열림'으로 실패.
     # 제목 글자 NCC는 0.88로 충분하고 다른 화면은 0.3 이하라 색 기준만 넓힘.
-    LOOSE_MAD = {"sp_list": 70}
+    # 12-14: 돌림판 위에 뜬 절전 화면은 배경이 어두워 sleep이 0.72/40으로 안 잡혀 계속 멈춰 있었음(다른 화면 최고 0.32).
+    LOOSE_MAD = {"sp_list": 70, "sleep": 70}
 
     def has(self, name, scr=None):
         return self.v.has(self.scr if scr is None else scr, name, ncc=self.LOOSE.get(name, vision.NCC_MIN),
@@ -123,17 +124,26 @@ class Bot:
         5번 돌려 보상 받기. 무료 회수가 끝나면(초록 버튼 대신 광고 버튼) 닫는다. 다이아 버튼은 누르지 않음."""
         spins = self.state.get("roulette", 0); t0 = time.time()
         log("  AD BONUS 돌림판 (오늘 %d회 돌림)" % spins)
-        while time.time() - t0 < 240:
+        idle = None; backs = 0
+        while time.time() - t0 < 300:
             self.check_stop(); self.grab()
+            if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); time.sleep(1.5); continue
             if self.has("reward_ad"): self.tap(700, 1630, "보상 받기")
             elif self.has("skip"): self.tap(540, 1606, "SKIP")
             elif self.has("adfree") and spins < 5:
-                spins += 1; self.done("roulette", spins); self.tap(540, 1640, "돌림판 무료 %d/5" % spins)
+                spins += 1; self.done("roulette", spins); self.tap(540, 1640, "돌림판 무료 %d/5" % spins); backs = 0
             elif self.has("adfree") or self.has("ad_close"):
                 self.tap(960, 135, "돌림판 닫기(%d회 끝)" % spins); time.sleep(1.5); return True
             else:
+                # 12-14: SKIP 뒤 돌림판이 멈추고 가운데 보상만 보이는 화면(버튼 없음, frames/005300_wheel_stopped.png)에서
+                # 아무것도 안 눌러 그대로 멈춤 → 절전 모드까지 감. 12-12엔 뒤로가기 키로 다음 회차(AD FREE 버튼)로 넘어갔음 → 4초 지나면 뒤로가기.
                 self.check_ar()
-                if time.time() - t0 > 20 and not (self.has("adfree") or self.has("ad_close")): return True
+                if idle is None: idle = time.time()
+                elif time.time() - idle > 4:
+                    if backs >= 3: return True   # 뒤로가기를 눌러도 돌림판이 안 보이면 끝난 것으로 봄
+                    backs += 1; adb("shell", "input", "keyevent", "4"); log("  돌림판 결과 → 뒤로가기 키(%d)" % backs); idle = None
+                time.sleep(1.3); continue
+            idle = None
             time.sleep(1.3)
         return True
 
@@ -141,6 +151,12 @@ class Bot:
         """어느 작업 중이든 나오면 넘겨야 하는 화면들. 눌렀으면 True"""
         if self.has("adfree") or self.has("reward_ad") or (self.has("skip") and self.has("ad_close")): return self.roulette()
         if self.has("sleep"): self.tap(600, 700, "절전 모드 해제"); return True
+        # 12-14: 섬멸전 입장 때 AR 안내 → 플레이 스토어 페이지로 넘어간 4초 사이 안드로이드가 백그라운드 게임을
+        # 'excessive cpu'(phantom 프로세스)로 죽여 타이틀로 돌아감 → 타이틀 탭 → 로그인 공지 창들은 X(1030,128)만 누름.
+        # 타이틀에서 뒤로가기를 누르면 '종료할게요/좀더 할래요' 창 → 좀더 할래요.
+        if self.has("quit_pop"): self.tap(760, 1274, "게임 종료 창 → 좀더 할래요"); return True
+        if self.has("title"): self.tap(540, 1640, "타이틀 화면(게임이 다시 켜짐) → 시작"); time.sleep(10); return True
+        if self.has("notice_x"): self.tap(1030, 128, "공지 창 X"); return True
         # 12-12: 아이템 창고 가득 → '다이아로 창고 확장' 창. 초록(다이아) 버튼은 절대 안 누르고 X로 닫음
         if self.has("inv_full"): self.inv_full = True; self.tap(860, 675, "창고 가득 창 X(다이아 안 씀)"); return True
         # 12-11: 다른 사람의 '이벤트 협동전 초대' 창이 아무 때나 뜸 → 나중에 보기(수락 안 함)
