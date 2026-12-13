@@ -424,27 +424,60 @@ class Bot:
         self.snap("timeout_" + name); return "lose"
 
     def t_ale(self):
-        """바냐 에일 획득(사용자 12-13): 주점 카운터의 술통 위 말풍선. 받을 게 없으면 말풍선에 금지 표시(`ale_none`, 9015).
-        받을 수 있을 때 화면은 아직 못 봄 → 말풍선을 누르고 뜨는 창은 공통 처리(dismiss), 전후 화면을 frames/에 저장.
-        술통은 무료 보상이라 눌러도 소모 없음."""
+        """바냐 에일 획득(사용자 녹화 12-14, rec/1214_free): 주점 카운터 술통 위 말풍선.
+        받을 수 있으면 술병 말풍선(`ale_have`), 다 받았으면 금지 표시(`ale_none`). 카메라 위치에 따라 말풍선 x가
+        270~370으로 달라서 옆으로 밀며 찾는다. 말풍선은 다른 캐릭터 말풍선처럼 잠깐씩 사라지기도 해 30초까지 기다림.
+        누르면 술 따르는 장면 → '바냐에일 xN'(`ale_got`) → 빈 곳 눌러 닫기. 무료 보상이라 소모 없음."""
         self.go_main()
-        if self.has("ale_none"): log("  술통에 받을 에일 없음(이미 받음)"); return True
-        self.snap("ale_before")
-        for i in range(3):
-            self.tap(370, 700, "바냐 에일 술통 말풍선"); time.sleep(2.5); self.grab(); self.snap("ale_after%d" % i)
-            for j in range(6):
-                if not self.dismiss(): break
-                time.sleep(1.2); self.grab()
-            if not self.is_main():
-                self.tap(540, 1700, "에일 획득 창 닫기"); time.sleep(1.5)
-            self.go_main()
-            if self.has("ale_none"): log("  바냐 에일 받음"); return True
-        log("  술통 말풍선이 그대로 → 화면 확인 필요(frames/ale_*)"); return False
+        t0 = time.time(); tapped = 0
+        while time.time() - t0 < 30:
+            self.check_stop(); self.grab()
+            h = self.v.find_x(self.scr, "ale_have", 550, 850, x0=100, x1=550, ncc=0.5)
+            n = self.v.find_x(self.scr, "ale_none", 550, 850, x0=100, x1=550, ncc=0.5)
+            hv, nv = (h[2] if h else 0), (n[2] if n else 0)
+            if nv >= 0.85 and nv > hv:
+                log("  바냐 에일 " + ("받음" if tapped else "이미 받음(금지 표시)")); return True
+            if hv >= 0.85 and hv > nv and tapped < 3:
+                tapped += 1
+                self.tap(h[0], h[1], "바냐 에일 술통 말풍선 (%.2f)" % hv)
+                got = self.wait(["ale_got"], 10, dismiss=False)
+                time.sleep(1); self.grab(); self.snap("ale_got" if got else "ale_after")
+                self.tap(560, 1320, "에일 획득 표시 닫기"); time.sleep(2)
+                if got: log("  바냐 에일 받음"); self.go_main(); return True
+                self.go_main(); continue
+            if not self.is_main(): self.go_main()
+            time.sleep(1.5)
+        self.snap("ale_nobubble"); log("  술통 말풍선이 30초 동안 안 보임 → 화면 확인(frames/ale_nobubble)"); return False
+
+    def gacha_draw(self):
+        """무료 1회(사용자 녹화 12-14): '1일 2회 무료' 표시(`gacha_freetag`)가 있을 때만 1회 뽑기를 누르면
+        '영웅 소환을 선택해 주세요' 창 = 왼쪽 (AD)FREE (n/2), 오른쪽 다이아 3. **왼쪽 (AD)FREE만 누른다.**
+        연출 중엔 오른쪽 위 SKIP, 결과 화면의 '돌아가기'(`gacha_back`)로 배너로 복귀.
+        결과 화면 오른쪽 '다시 뽑기'는 다이아 3이라 절대 안 누름. 결과 화면 오른쪽 위는 코인 상점 → 결과가 보이면 SKIP 자리를 안 누름."""
+        self.grab()
+        if not self.has("gacha_freetag"): return "nofree"
+        self.tap(377, 1580, "1회 뽑기 (무료 표시 확인함)")
+        if not self.wait(["gacha_adfree"], 6, dismiss=False):
+            self.snap("gacha_nopop"); log("  무료 선택 창 안 뜸 → 아무것도 안 누르고 돌아감"); return "fail"
+        self.snap("gacha_pop_free")
+        self.grab()
+        if not self.has("gacha_adfree"): return "fail"
+        self.tap(345, 1055, "(AD)FREE 무료 뽑기")   # 다이아 버튼(오른쪽 730,1055)은 절대 안 누름
+        t0 = time.time(); last = time.time()
+        while time.time() - t0 < 90:
+            self.check_stop(); time.sleep(1.2); self.grab()
+            if self.has("gacha_back"):
+                time.sleep(1); self.grab(); self.snap("gacha_result")
+                self.tap(360, 1645, "돌아가기"); time.sleep(4); return "ok"
+            if self.v.has(self.scr, "gacha_skip", mad=70):
+                self.tap(1010, 60, "SKIP"); last = time.time()
+            elif time.time() - last > 10:   # SKIP 글자가 배경에 묻혀 안 잡히는 장면(녹화 0011) → 같은 자리를 한 번
+                self.tap(1010, 60, "연출 넘기기(SKIP 자리)"); last = time.time()
+        self.snap("gacha_timeout"); log("  뽑기 결과 화면을 못 찾음"); return "fail"
 
     def t_gacha(self):
-        """캐릭터 무료 뽑기 2회(사용자 12-13): 뽑기 → <일곱개의 대죄> 뽑기 배너 → '1회 뽑기'를 누르면 무료로 뜬다고 함.
-        무료일 때 화면을 아직 못 봄 → 구매·다이아 금지 규칙 때문에 무료 표시가 등록(anchors/gacha_free.png)되기 전엔 누르지 않고
-        배너 화면만 저장한다. 1회 뽑기 버튼이 평소(다이아 3) 모양과 다르면 그것도 기록."""
+        """캐릭터 무료 뽑기 2회(사용자 12-13·녹화 12-14): 뽑기 → <일곱개의 대죄> 뽑기 배너 → gacha_draw() 두 번.
+        '1일 2회 무료' 표시가 없으면(다 씀) 1회 뽑기 버튼(다이아 3)을 누르지 않는다."""
         self.go_main()
         self.tap(620, 1870, "뽑기"); time.sleep(4); self.grab()
         for i in range(3):   # 들어갈 때 광고 창(아래 '오늘은 그만보기')이 뜸 → X
@@ -457,13 +490,18 @@ class Bot:
             self.tap(1040, 830, "다음 배너"); time.sleep(3)
         if not found:
             self.snap("gacha_nobanner"); log("  <일곱개의 대죄> 뽑기 배너 못 찾음"); self.tap(110, 1870, "주점"); time.sleep(3); return False
-        n = self.state.get("gacha", 0)
-        paid = self.has("gacha_paid1")
-        self.snap("gacha_7ds")
-        # TODO(무료 화면 받은 뒤): 1회 뽑기 → 무료 표시(gacha_free) 확인 → 무료 버튼만 누름, 아니면 취소. 그 전엔 절대 안 누름.
-        log("  무료 뽑기 화면 미등록 → 누르지 않음(1회 뽑기 버튼: %s, 오늘 %d/2)" % ("평소 다이아 3" if paid else "평소와 다름!", n))
+        ok = False
+        for i in range(3):
+            if self.state.get("gacha_n", 0) >= 2: ok = True; break
+            if not self.wait(["gacha_7ds"], 15, dismiss=False): self.snap("gacha_lost"); break
+            r = self.gacha_draw()
+            if r == "ok": self.done("gacha_n", self.state.get("gacha_n", 0) + 1); log("  무료 뽑기 %d/2" % self.state["gacha_n"])
+            elif r == "nofree":
+                log("  '1일 2회 무료' 표시 없음 → 오늘 무료 다 씀(누르지 않음)"); ok = True; break
+            else: break
         self.tap(110, 1870, "주점"); time.sleep(3)
-        return False
+        self.go_main()
+        return ok
 
     def t_friends(self):
         for i in range(2):   # 12-11: 첫 탭이 협동전 초대 창 등에 먹힘 → 한 번 더
@@ -512,7 +550,7 @@ class Bot:
             log("  %-10s %s" % (names.get(t, t), "완료" if self.state.get(t) is True else "안 됨"))
         b = self.state.get("bosses", {})
         if b: log("  섬멸전: " + ", ".join("%s %s" % (n, {"win": "승", "lose": "패", "done": "이미 함"}.get(b.get(n), "남음")) for n, _, _ in BOSSES))
-        log("  무료 뽑기: %d/2" % self.state.get("gacha", 0))
+        log("  무료 뽑기: %d/2 (봇이 한 횟수)" % self.state.get("gacha_n", 0))
         log("  돌림판: %d/5" % self.state.get("roulette", 0))
         log("=== 일일 봇 끝 (화면: 일일 임무) ===")
 
