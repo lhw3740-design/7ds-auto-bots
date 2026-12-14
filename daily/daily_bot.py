@@ -154,6 +154,7 @@ class Bot:
         # 12-14: 섬멸전 입장 때 AR 안내 → 플레이 스토어 페이지로 넘어간 4초 사이 안드로이드가 백그라운드 게임을
         # 'excessive cpu'(phantom 프로세스)로 죽여 타이틀로 돌아감 → 타이틀 탭 → 로그인 공지 창들은 X(1030,128)만 누름.
         # 타이틀에서 뒤로가기를 누르면 '종료할게요/좀더 할래요' 창 → 좀더 할래요.
+        if self.has("retry_pop"): self.tap(370, 1124, "섬멸전 다시 도전? → 취소"); return True
         if self.has("quit_pop"): self.tap(760, 1274, "게임 종료 창 → 좀더 할래요"); return True
         if self.has("title"): self.tap(540, 1640, "타이틀 화면(게임이 다시 켜짐) → 시작"); time.sleep(10); return True
         if self.has("notice_x"): self.tap(1030, 128, "공지 창 X"); return True
@@ -303,6 +304,8 @@ class Bot:
         while time.time() - t0 < 300:
             self.check_stop(); self.grab()
             if self.has("sarasu"): ok = True; break
+            # 12-15: 돌림판 뒤 뒤로가기로 사라스 화면을 지나 SP던전 목록까지 오면 사라스(층 화면)를 영영 못 봐 5분을 다 기다렸음
+            if seen["v"] and self.has("sp_list"): ok = True; break
             if self.has("result") or self.has("adfree") or self.has("reward_ad") or self.has("ad_close"): seen["v"] = True
             if not self.dismiss(): self.check_ar()
             time.sleep(1.0)
@@ -447,6 +450,18 @@ class Bot:
                     self.tap(926, 55, "AUTO 켜기"); last_auto = time.time()
                 continue
             if self.has("annihil"): log("  VICTORY 없이 섬멸전 화면 → 패배로 봄"); return "lose"
+            # 12-15 인듀라 Extreme 패배: FAILED 화면(확인) → '다시 도전하겠습니까?' 창 → 취소(스테이지 목록). 재도전(확인)은 안 누름.
+            # 전엔 이 화면을 몰라 40초 뒤 추정 탭 → 재도전 창에서 멈춤.
+            if self.has("failed") or self.has("retry_pop"):
+                self.snap("failed_" + name); t1 = time.time()
+                while time.time() - t1 < 60:
+                    self.check_stop(); self.grab()
+                    if self.has("annihil"): break
+                    if self.has("retry_pop"): self.tap(370, 1124, "다시 도전? → 취소")
+                    elif self.has("failed"): self.tap(540, 1815, "FAILED 확인")
+                    elif self.has("lobby") or self.has("ai_btn") or self.has("lobby_start"): self.tap(70, 65, "로비 → 뒤로")
+                    time.sleep(2)
+                log("  %s 패배" % name); return "lose"
             self.check_ar()
             if lost_since is None: lost_since = time.time()
             elif time.time() - lost_since > 40:   # 전투도 승리도 아닌 화면이 오래 → 패배 화면으로 보고 확인 위치 누르기
