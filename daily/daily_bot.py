@@ -468,7 +468,41 @@ class Bot:
                 self.snap("after_" + name); self.tap(540, 1815, "결과 화면 확인(추정)"); lost_since = time.time()
         self.snap("timeout_" + name); return "lose"
 
+    def open_mission(self):
+        """주점 오른쪽 '일일 임무' 줄 → 일일 임무 화면"""
+        self.go_main()
+        hit = self.v.find_x(self.scr, "mission_btn", 150, 700, x0=600, ncc=0.65)
+        x, y = (hit[0], hit[1]) if hit else (770, 379)
+        self.tap(x, y, "일일 임무" + (" (찾음 %.2f)" % hit[2] if hit else " (기본 자리)"))
+        return self.wait(["mission"], 8) is not None
+
     def t_ale(self):
+        """바냐 에일(사용자 12-17): 일일 임무 목록의 '<일일> 바냐에일 획득' 줄 → 바로 가기 → 바로 수령('바냐에일 xN').
+        주점 술통 말풍선은 카메라·시간에 따라 안 보이는 날이 있어(12-15 실패) 이 길을 먼저 쓴다.
+        줄 자리는 날마다 바뀌고(완료한 임무는 아래로 내려가 흐려짐) → 글자를 찾아서 그 줄의 바로 가기(x 895, 글자 y+102)."""
+        self.go_main()
+        if self.has("ale_none"): log("  술통에 금지 표시 → 이미 받음"); return True
+        if self.open_mission():
+            time.sleep(1)
+            for i in range(4):
+                self.grab()
+                hit = self.v.find_x(self.scr, "ale_row", 350, 1650, x0=300, x1=620, step=2, ncc=0.85)
+                if hit:
+                    self.tap(895, hit[1] + 102, "바냐에일 획득 → 바로 가기 (%.2f)" % hit[2])
+                    got = self.wait(["ale_got"], 15, dismiss=False)
+                    time.sleep(1); self.grab(); self.snap("ale_got" if got else "ale_after")
+                    self.tap(560, 1320, "에일 획득 표시 닫기"); time.sleep(2)
+                    self.go_main()
+                    if got: log("  바냐 에일 받음(임무 바로 가기)"); return True
+                    break
+                self.swipe(540, 1450, 540, 900, 600); time.sleep(1.5)   # 목록 아래쪽 확인
+            else:
+                log("  일일 임무 목록에 바냐에일 줄(진행 중) 없음 → 이미 받았거나 목록 밖")
+            self.go_main()
+            if self.has("ale_none"): log("  술통 금지 표시 확인 → 이미 받음"); return True
+        return self.ale_bubble()
+
+    def ale_bubble(self):
         """바냐 에일 획득(사용자 녹화 12-14, rec/1214_free): 주점 카운터 술통 위 말풍선.
         받을 수 있으면 술병 말풍선(`ale_have`), 다 받았으면 금지 표시(`ale_none`). 카메라 위치에 따라 말풍선 x가
         270~370으로 달라서 옆으로 밀며 찾는다. 말풍선은 다른 캐릭터 말풍선처럼 잠깐씩 사라지기도 해 30초까지 기다림.
