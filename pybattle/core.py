@@ -185,7 +185,9 @@ class Bot:
             s = scr[1400:1560, x0:x0 + 100]
             m, sd = s.mean(), s.std()
             # 12-19: 봉인된(어두운) 카드가 놓인 칸은 std·밝기가 애매 → 빈 칸이 아니면 전부 'c'.
-            out += "e" if (sd < 35 and m < 115) else "c"
+            r, g, b = s.reshape(-1, 3).mean(0)
+            # 12-19 흐레스: 봉인된 분홍·빨강 카드(56,26,29)가 빈 칸처럼 어두움 → 빨강이 초록의 1.6배 넘으면 카드
+            out += "e" if (sd < 35 and m < 115 and not r > 1.6 * g + 5) else "c"
         return out
 
     @staticmethod
