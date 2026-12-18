@@ -64,6 +64,7 @@ class Bot:
         self.cards = []    # (name, feat)
         self.load()
         self.scr = None
+        self.mem = {}
         self.bad = set()
         self.last_ar = 0
         self.potions = 0
@@ -176,25 +177,54 @@ class Bot:
                 if best is None or v > best[2]: best = (x + w // 2, y + h // 2, v)
         return best if best and best[2] >= ncc else None
 
-    def slots(self, scr=None):
-        """사용 칸 4개 상태: 'e'(빈 칸) / 'c'(카드 놓임) / '-'(칸 없음: 적 턴·연출)"""
-        scr = self.scr if scr is None else scr
-        out = []
-        for x0 in SLOT_X:
+    SLOT_X3 = [355, 490, 625]     # 아군이 1명 죽으면 사용 칸이 3개로 줄고 가운데로 모임(12-19 실전)
+
+    def _slot_read(self, scr, xs):
+        out = ""
+        for x0 in xs:
             s = scr[1400:1560, x0:x0 + 100]
             m, sd = s.mean(), s.std()
-            # 12-19: 필살기 카드가 놓인 칸은 std 71이라 75 기준이면 '-'(턴 아님)로 봐서 90초 멈춤 → 밝기로도 판정
-            # 12-19: 봉인된(어두운) 카드가 놓인 칸은 std·밝기가 애매해 '-'로 봐서 멈춤 → 빈 칸이 아니면 전부 'c'.
-            # 녹화 3개(스콜·흐레스·에이크)에서 'c…ce…e' 꼴 + Phase 표시로 적 턴 오판 없음 확인.
-            out.append("e" if (sd < 35 and m < 115) else "c")
-        return "".join(out)
+            # 12-19: 봉인된(어두운) 카드가 놓인 칸은 std·밝기가 애매 → 빈 칸이 아니면 전부 'c'.
+            out += "e" if (sd < 35 and m < 115) else "c"
+        return out
+
+    @staticmethod
+    def _valid(p):
+        return p.rstrip("e") == p.rstrip("e").replace("e", "")
+
+    def slots(self, scr=None):
+        """사용 칸 상태: 'e'(빈 칸) / 'c'(카드 놓임 또는 칸 아님). 4칸 배치가 'c…ce…e' 꼴이 아니면 3칸 배치로 다시 읽음"""
+        scr = self.scr if scr is None else scr
+        p4 = self._slot_read(scr, SLOT_X)
+        if self._valid(p4) and "e" in p4: return p4
+        p3 = self._slot_read(scr, self.SLOT_X3)
+        # 3칸 배치는 턴 시작(전부 빈 칸 'eee')으로 한 번 확인된 뒤에만 믿음 — 카드 발동 연출 중 'cce' 오판(흐레스 녹화 0092·0192)
+        if p3 == "eee" and self.phase() > 0: self.mem["three"] = True
+        if self.mem.get("three") and self._valid(p3) and "e" in p3: return p3
+        return p4
+
+    def ability(self):
+        """어빌리티 버튼(사용 칸 위 빨간 원, 녹화 0113 (561,1305)). 빛나면 (x,y)"""
+        a = self.scr[1240:1380, 440:700]
+        red = (a[..., 0] > 200) & (a[..., 1] < 110) & (a[..., 2] < 110)
+        if red.sum() < 250: return None
+        ys, xs = np.nonzero(red)
+        return int(xs.mean()) + 440, int(ys.mean()) + 1240
+
+    def give_up(self, why):
+        """전투 포기 → 결과 화면(라타토스크 봇과 같은 버튼: 일시정지 → 포기 → 확인)"""
+        self.log("  전투 포기: " + why); self.snap("giveup_before")
+        self.tap(1032, 62, "일시정지"); time.sleep(1.8); self.grab(); self.snap("pause")
+        self.tap(540, 1257, "포기"); time.sleep(1.8); self.grab(); self.snap("giveup")
+        self.tap(700, 1143, "포기 확인"); time.sleep(3)
+        self.mem["gave_up"] = True
 
     def my_turn(self, scr=None):
         """빈 사용 칸 + 전투 화면(Phase 표시). 12-19: 시작 화면 아래쪽이 빈 칸처럼 보여 손패 칸을 눌러 댐 → Phase 표시 필수"""
         s = self.slots(scr)
         if scr is not None: old, self.scr = self.scr, scr
         # 칸은 왼쪽부터 참 → 'c…ce…e' 꼴일 때만 내 턴(연출 중 'eecc'·'ee-c' 같은 오판 방지)
-        ok = s.rstrip("e") == s.rstrip("e").replace("e", "") and "e" in s and "-" not in s and self.phase() > 0
+        ok = self._valid(s) and "e" in s and self.phase() > 0
         if scr is not None: self.scr = old
         return ok
 
@@ -338,7 +368,11 @@ class Bot:
             if self.has_any(["stage_list"]): return True
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
             if self.has_any(["victory", "defeat"]): self.tap(*self.RESULT_OK, "결과 확인"); time.sleep(3); continue
-            self.check_ar(); time.sleep(1.5)
+            self.check_ar()
+            # 패배·포기 결과 화면은 앵커가 없음 → 모르는 화면이면 4.5초마다 아래 확인 자리(라타토스크 FAILED 확인과 같은 곳)
+            unk = getattr(self, "_unk", 0) + 1; self._unk = unk
+            if unk % 3 == 0 and not self.phase(): self.tap(540, 1805, "결과 화면 넘기기")
+            time.sleep(1.5)
         return False
 
     def battle(self, max_turns=40):
@@ -354,6 +388,7 @@ class Bot:
             self.log("턴 %d  페이즈 %s  손패 %s  칸 %s" % (self.turn_no, ph, " ".join("%s%s" % (n, k) for _, n, k in h), self.slots()))
             self.bad = set()
             self.turn(ph)
+            if self.mem.get("gave_up"): return "giveup"
             time.sleep(2)
         return "stuck"
 
@@ -366,6 +401,7 @@ class Bot:
                 if not self.enter(): break
                 r = self.battle()
                 self.snap("result_%d_%s" % (k, r))
+                if r == "giveup": self.log("  (포기 → 다시 입장)")
                 if r == "win": wins += 1; streak = 0
                 else: losses += 1; streak += 1
                 self.log("%d회 결과: %s (승 %d 패 %d)" % (k, r, wins, losses))

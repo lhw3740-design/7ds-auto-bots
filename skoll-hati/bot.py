@@ -81,15 +81,32 @@ class Skoll(Bot):
         if ph in TARGET and not self.mem.get("tgt%d" % ph):
             self.tap(*TARGET[ph], "P%d 대상 지정" % ph); self.mem["tgt%d" % ph] = True; time.sleep(1)
         first = True
-        for _ in range(6):
+        self.grab()
+        ab = self.ability()
+        if ab and ph >= 2:
+            # 12-19 사용자: 에스카노르&멀린 어빌리티(라이트닝 플러리, 재사용 3턴)도 쓴다 — 빛나면 턴 처음에 누름
+            self.tap(ab[0], ab[1], "에스카노르&멀린 어빌리티"); time.sleep(3)
+        for _ in range(8):
             self.grab()
             if not self.my_turn(): break
             h = self.hand()
             if ph == 3 and not lifted:
-                g = self.gauges()
+                # 게이지는 턴 첫 화면에서만 읽음(카드를 놓으면 화면이 확대돼 점 위치가 어긋남 — 12-19 실전 0/4 오락가락)
+                g = self.gauges() if first else self.mem.get("g_turn", [None, None])
+                if None in g and not self.mem.get("p3_untarget"):
+                    # 12-19 실전: 2페이즈에 지정한 스콜이 3페이즈에도 지정돼 있어 화면이 스콜 쪽으로 당겨지고 하티 게이지가 안 보임
+                    # → 지정한 보스를 다시 눌러 지정 해제(라타토스크와 같은 규칙: 지정된 대상을 다시 누르면 해제)
+                    self.mem["p3_untarget"] = True
+                    self.tap(*TARGET[2], "P3 대상 지정 해제(두 보스 게이지 보려고)"); time.sleep(1.5); self.grab()
+                    g = self.gauges()
                 d2 = [x for x in h if x[1] == "donar2" and x[2] == 3]
+                self.mem["g_turn"] = g
                 self.log("  P3 게이지 %s, 3성 천벌 강타 %d장" % (g, len(d2)))
-                if d2 and g[0] is not None and g[1] is not None and g[0] >= 3 and g[1] >= 3:
+                seen = [x for x in g if x is not None]
+                if len(seen) == 1:
+                    # 12-19 사용자: 둘 중 하나가 쓰러지면 게이지를 3칸 줄여도 받는 피해 억제(최대 HP 5%)가 안 풀림 → 다시 시작이 빠름
+                    self.give_up("3페이즈 상한 해제 전에 보스 하나가 쓰러짐(게이지 %s)" % g); return
+                if d2 and len(seen) == 2 and all(x >= 3 for x in seen):
                     self.play(d2[0][0], "3성 천벌 강타 → 두 적 게이지 3칸 감소(상한 해제)")
                     lifted = self.mem["lifted"] = True; first = False; continue
             p = self.pick(h, ph, lifted, first)
