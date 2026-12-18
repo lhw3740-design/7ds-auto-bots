@@ -390,6 +390,8 @@ class Bot:
                 if self.has_any(["potion_pop", "potion_pop2"]):
                     self.log("  물약 사용 안 됨(보유 없음?) → 멈춤"); self.snap("potion_fail"); raise Stop()
                 continue
+            if self.has_any(["defeat"]): self.tap(540, 1800, "패배 확인(입장 전 남은 화면)"); time.sleep(3); continue
+            if self.has_any(["victory"]): self.tap(*self.RESULT_OK, "결과 확인(입장 전 남은 화면)"); time.sleep(3); continue
             if self.has_any(["unlock_pop"]):
                 # 12-19: 4층을 깨면 초월 칸이 잠김 → '황혼의 근원 x1'(보유 아이템, 다이아 아님)로 해제. 사용자 녹화 스콜 0144도 확인을 누름
                 self.tap(710, 1290, "황혼의 근원 1개로 잠금 해제"); time.sleep(2.5); continue
