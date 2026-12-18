@@ -156,8 +156,10 @@ class Eik(Bot):
                 if m:
                     ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 사이클 %d %s %s" % (cyc + 1, a, nm)); break
             if not ok:
-                self.log("  P4 %s 카드 없음 → 합치기로 패 돌리기" % a)
-                self.finish("P4 %s 없음" % a); return
+                # 사용자: 순서 카드가 없으면 합치기 우선 → 그다음 풀린 속성 → 아무 스킬. 12-19 실전: 프레이가 쓰러지면 근력 카드가
+                # 영영 없어 매 턴 옮기기만 함 → 합치기 한 번 해 보고 다음 속성으로 넘어감
+                self.log("  P4 %s 카드 없음 → 합치기 시도 후 다음 속성" % a)
+                self.move("P4 %s 없음(합치기)" % a, merge_only=True)
         self.mem["cycle"] = cyc + 1
         self.finish("P4 4번째 행동")
 
