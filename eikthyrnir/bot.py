@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""초월의 에이크쉬르니르(4층) 봇 — 사용자 공략(12-19, eikthyrnir/CLAUDE.md).
+
+속성: 스쿨드·티르 = 체력(hp), 프레이 = 근력(str), 토르 = 속력(spd). 카드 색이 아니라 캐릭터로 판단.
+P1: 시작 패 고정 → 스쿨드 크레센트 그레이스 → 티르 리벨리온 심볼 → 토르 라이트닝 시프트 → 토르 썬더스톰(한 턴 처치, 급류 회피).
+P2: 한 턴에 한 속성만(섞으면 공격 불가). 스쿨드 자세는 한 턴에 하나씩 먼저 → 같은 속성 단일기·티르. 모자라면 카드 옮기기.
+P3: 홀수 턴(가호 2턴 지속) = 가장 많은 속성 카드 3장 + 아무 카드(스쿨드 자세 추천). 짝수 턴 = 센 카드.
+P4: 한 턴에 근력 1 → 체력 1 → 속력 1, 남은 행동은 카드 옮기기(합치기 우선). 순서에 맞는 카드가 없으면 합치기 → 아무 카드.
+    체력 차례엔 티르 우선(개성: 적 1명일 때 스킬 사용 시 적 버프 해제 — 보스 회복 버프 대응).
+    근→체→속 3사이클 뒤 근력 면역 풀림 → 4번째 사이클 시작에 프레이 필살기(절명).
+"""
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from pybattle.core import Bot
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ATTR = {"skuld": "hp", "tyr": "hp", "frey": "str", "thor": "spd"}
+P1_FIXED = ["skuld1", "tyr2", "thor1", "thor2"]
+DMG = ["ult_frey", "ult_thor", "ult_tyr", "ult_skuld", "frey1", "thor1", "thor2", "tyr2", "skuld1", "tyr1", "frey2", "skuld2"]
+
+
+def char(name):
+    n = name.replace("ult_", "")
+    for k in ATTR:
+        if n.startswith(k): return k
+    return None
+
+
+def attr(name):
+    c = char(name)
+    return ATTR.get(c) if c else None
+
+
+class Eik(Bot):
+    NAME = "에이크쉬르니르"
+    LOOSE = {"phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "phase4": 0.7, "sleep": 0.6, "victory": 0.6}
+    LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "phase4": 45, "victory": 60}
+    NODE = (700, 725); REGISTER = (540, 1610); START = (552, 1830); RESULT_OK = (574, 1774)
+    POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)
+
+    def usable(self):
+        self.grab()
+        return [x for x in self.hand() if x[2] not in ("u", 0) and x[1] != "?"]
+
+    def rank(self, x):
+        return 4 if x[2] == "U" else x[2]
+
+    def play_name(self, names, why):
+        """names 중 손패에 있는 첫 카드(등급 높은 것)를 냄"""
+        h = self.usable()
+        for n in names:
+            m = sorted([x for x in h if x[1] == n], key=lambda x: -self.rank(x))
+            if m: return self.play(m[0][0], "%s %s %s" % (why, m[0][1], m[0][2]))
+        return False
+
+    def finish(self, why="칸 채우기"):
+        """남은 행동: 합치기·옮기기 (안 되면 아무 카드)"""
+        for _ in range(5):
+            self.grab()
+            if not self.my_turn(): return
+            if not self.move(why):
+                h = self.usable()
+                if not h: return
+                self.play(h[0][0], "%s(옮기기 실패) %s" % (why, h[0][1]))
+
+    def turn(self, ph):
+        key = "pt%d" % ph
+        self.mem[key] = self.mem.get(key, 0) + 1
+        n = self.mem[key]
+        if ph == 1: self.p1()
+        elif ph == 2: self.p2()
+        elif ph == 3: self.p3(n)
+        elif ph == 4: self.p4()
+        else: self.dmg()
+
+    def p1(self):
+        for name in P1_FIXED:
+            self.grab()
+            if not self.my_turn(): return
+            if not self.play_name([name], "P1 고정"):
+                self.log("  P1 고정 카드 %s 없음 → 센 카드" % name); self.dmg(); return
+        self.finish()
+
+    def dmg(self):
+        for _ in range(6):
+            self.grab()
+            if not self.my_turn(): return
+            h = self.usable()
+            if not h: self.finish(); return
+            h.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99, -self.rank(x)))
+            self.play(h[0][0], "%s %s" % (h[0][1], h[0][2]))
+
+    def best_attr(self, h, need=1):
+        cnt = {}
+        for x in h:
+            a = attr(x[1])
+            if a: cnt[a] = cnt.get(a, 0) + 1
+        if not cnt: return None, 0
+        # 같으면 체력(스쿨드 자세·티르) 우선
+        a = max(cnt, key=lambda k: (cnt[k], k == "hp"))
+        return a, cnt[a]
+
+    def p2(self):
+        h = self.usable()
+        a, c = self.best_attr(h)
+        if any(x[1] == "skuld2" for x in h) and sum(1 for x in h if attr(x[1]) == "hp") >= 2: a = "hp"
+        self.log("  P2 이번 턴 속성 %s (%d장)" % (a, c))
+        used_stance = False
+        for _ in range(4):
+            self.grab()
+            if not self.my_turn(): return
+            h = [x for x in self.usable() if attr(x[1]) == a]
+            if not used_stance:
+                st = [x for x in h if x[1] == "skuld2"]
+                if st:
+                    self.play(st[0][0], "P2 스쿨드 자세(한 턴 1장)"); used_stance = True; continue
+            h = [x for x in h if x[1] != "skuld2" and not x[1].startswith("ult")] or [x for x in h if x[1] != "skuld2"]
+            if not h: break
+            h.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99, -self.rank(x)))
+            self.play(h[0][0], "P2 %s %s %s" % (a, h[0][1], h[0][2]))
+        self.finish("P2 같은 속성 없음 → 옮기기")
+
+    def p3(self, n):
+        if n % 2 == 0:
+            self.log("  P3 짝수 턴(가호 유지) → 센 카드"); self.dmg(); return
+        h = self.usable()
+        a, c = self.best_attr([x for x in h if x[1] != "skuld2"])
+        self.log("  P3 홀수 턴: 가호용 %s 3장 (보유 %d)" % (a, c))
+        done = 0
+        for _ in range(4):
+            if done >= 3: break
+            self.grab()
+            if not self.my_turn(): return
+            h = [x for x in self.usable() if attr(x[1]) == a and x[1] != "skuld2"]
+            if not h: break
+            h.sort(key=lambda x: (x[1].startswith("ult"), DMG.index(x[1]) if x[1] in DMG else 99))
+            if self.play(h[0][0], "P3 가호 %d/3 %s" % (done + 1, h[0][1])): done += 1
+        if done < 3: self.log("  P3 같은 속성 %d장뿐(가호 못 받을 수 있음)" % done)
+        self.grab()
+        if self.my_turn() and not self.play_name(["skuld2"], "P3 남은 칸 스쿨드 자세"):
+            self.finish("P3 남은 칸")
+
+    def p4(self):
+        cyc = self.mem.get("cycle", 0)
+        seq = [("str", ["ult_frey"] if cyc == 3 else []), ("hp", []), ("spd", [])]
+        for a, first in seq:
+            self.grab()
+            if not self.my_turn(): return
+            h = [x for x in self.usable() if attr(x[1]) == a]
+            pref = first + {"str": ["frey1", "frey2", "ult_frey"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld", "skuld2"],
+                            "spd": ["thor1", "thor2", "ult_thor"]}[a]
+            if a == "str" and cyc < 3: pref = [p for p in pref if p != "ult_frey"] + ["ult_frey"]
+            ok = False
+            for nm in pref:
+                m = [x for x in h if x[1] == nm]
+                if m:
+                    ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 사이클 %d %s %s" % (cyc + 1, a, nm)); break
+            if not ok:
+                self.log("  P4 %s 카드 없음 → 합치기로 패 돌리기" % a)
+                self.finish("P4 %s 없음" % a); return
+        self.mem["cycle"] = cyc + 1
+        self.finish("P4 4번째 행동")
+
+
+if __name__ == "__main__":
+    Eik(HERE).main(sys.argv)
