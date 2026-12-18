@@ -10,9 +10,10 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 | `ratatoskr/` | 라타토스크 1~3층 루프 봇 (C#) — 상세는 `ratatoskr/CLAUDE.md` | 동작함. 3층 성공률 개선 중 |
 | `surt/` | 수르트 & 태초의 불꽃 1층 반복 봇 — 상세는 `surt/CLAUDE.md` | 반복 루프·화면 인식·전략·좌표 연결, 오프라인 테스트 통과. **실전 검증 전** |
 | `daily/` | 일일 퀘스트 봇 (Python, 사용자 녹화 루틴 재현) — 상세는 `daily/CLAUDE.md` | 탐색은 실기 확인, 소모·전투 부분은 실전 확인 전 |
+| `skoll-hati/` | 초월의 스콜과 하티(4층) 봇 — 상세는 `skoll-hati/CLAUDE.md` | 사용자 녹화·캐릭터 정보·공략 정리(12-19), 코드 전 |
 | `docs/bosses.md` | 모든 보스 기믹·공략 정리 ([사용자 확인] / [웹] 구분) | |
 
-앞으로 추가 예정: `hraesvelgr/`(4층), `eikthyrnir/`(4층), `skoll-hati/`(4층), `nidhoggr/`(1~3층 루프), 그리고 아래 `auto-loop/`.
+앞으로 추가 예정: `hraesvelgr/`(4층), `eikthyrnir/`(4층), `nidhoggr/`(1~3층 루프), 그리고 아래 `auto-loop/`.
 
 ### 공통 코드와 빌드
 - `common/`: ADB 래퍼와 AR 설치 안내 감지, `serve` 명령 파일 루프, 로그, 카드 템플릿·슬롯 인식, 기존 물약·입장·결과·정보창·파티 등록 처리.
