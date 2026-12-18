@@ -25,3 +25,5 @@ daily/stop
 __pycache__/
 daily/run_out.txt
 skoll-hati/rec/
+hraesvelgr/rec/
+eikthyrnir/rec/
