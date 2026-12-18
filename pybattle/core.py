@@ -213,6 +213,17 @@ class Bot:
         ys, xs = np.nonzero(red)
         return int(xs.mean()) + 440, int(ys.mean()) + 1240
 
+    def fill_rest(self):
+        """턴 로직이 끝났는데 빈 칸이 남음(손패가 전부 봉인 등) → 카드 옮기기, 안 되면 빈 칸 눌러 닫기. 12-19 흐레스 2페이즈"""
+        for k in range(4):
+            time.sleep(0.8); self.grab()
+            if not self.my_turn(): return
+            s = self.slots()
+            if k < 2 and self.move("남은 칸 채우기(낼 카드 없음)"): continue
+            xs = SLOT_X if len(s) == 4 else self.SLOT_X3
+            i = s.index("e")
+            self.tap(xs[i] + 50, 1480, "빈 칸 닫기")
+
     def unstick(self):
         """'스킬을 이동시키거나 슬롯을 닫아 주세요' — 낼 수 있는 카드가 없음. 카드 옮기기(합치기 우선) → 안 되면 빈 칸을 눌러 닫기"""
         self.log("  낼 카드 없음 안내 → 카드 옮기기/칸 닫기")
@@ -424,6 +435,7 @@ class Bot:
             self.bad = set()
             self.turn(ph)
             if self.mem.get("gave_up"): return "giveup"
+            self.fill_rest()
             time.sleep(2)
         return "stuck"
 
