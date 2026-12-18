@@ -178,7 +178,8 @@ class Bot:
         return best if best and best[2] >= ncc else None
 
     SLOT_X3 = [355, 490, 625]
-    SLOT_X2 = [425, 560]     # 아군이 1명 죽으면 사용 칸이 3개로 줄고 가운데로 모임(12-19 실전)
+    SLOT_X2 = [425, 560]
+    SLOT_X1 = [490]     # 아군이 1명 죽으면 사용 칸이 3개로 줄고 가운데로 모임(12-19 실전)
 
     def _slot_read(self, scr, xs):
         out = ""
@@ -188,7 +189,10 @@ class Bot:
             # 12-19: 봉인된(어두운) 카드가 놓인 칸은 std·밝기가 애매 → 빈 칸이 아니면 전부 'c'.
             r, g, b = s.reshape(-1, 3).mean(0)
             # 12-19 흐레스: 봉인된 분홍·빨강 카드(56,26,29)가 빈 칸처럼 어두움 → 빨강이 초록의 1.6배 넘으면 카드
-            out += "e" if (sd < 35 and m < 115 and not r > 1.6 * g + 5) else "c"
+            empty = sd < 35 and m < 115 and not r > 1.6 * g + 5
+            # 12-19 에이크: '스킬을 이동시키거나 슬롯을 닫아 주세요' 때 빈 칸이 청록으로 빛남(std 39) → 빈 칸
+            if not empty and sd < 45 and m < 90 and g > 1.8 * r + 10 and b > 1.8 * r + 10: empty = True
+            out += "e" if empty else "c"
         return out
 
     @staticmethod
@@ -198,6 +202,9 @@ class Bot:
     def slots(self, scr=None):
         """사용 칸 상태: 'e'(빈 칸) / 'c'(카드 놓임 또는 칸 아님). 4칸 배치가 'c…ce…e' 꼴이 아니면 3칸 배치로 다시 읽음"""
         scr = self.scr if scr is None else scr
+        if self.mem.get("one"):
+            p1 = self._slot_read(scr, self.SLOT_X1)
+            if p1 == "e": return p1
         p4 = self._slot_read(scr, SLOT_X)
         if self._valid(p4) and "e" in p4: return p4
         p3 = self._slot_read(scr, self.SLOT_X3)
@@ -209,6 +216,7 @@ class Bot:
         p2 = self._slot_read(scr, self.SLOT_X2)
         if p2 == "ee" and self.phase() > 0 and "e" not in p3: self.mem["two"] = True
         if self.mem.get("two") and self._valid(p2) and "e" in p2: return p2
+        # 아군 3명이 쓰러져 칸 1개(12-19 에이크 4페이즈, 스쿨드만 남음)
         return p4
 
     def ability(self):
@@ -226,7 +234,7 @@ class Bot:
             if not self.my_turn(): return
             s = self.slots()
             if k < 2 and self.move("남은 칸 채우기(낼 카드 없음)"): continue
-            xs = {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2}[len(s)]
+            xs = {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2, 1: self.SLOT_X1}[len(s)]
             i = s.index("e")
             self.tap(xs[i] + 50, 1480, "빈 칸 닫기")
 
@@ -237,7 +245,7 @@ class Bot:
             self.grab()
             if not self.has("need_move"): return
             if k < 3 and self.move("낼 카드 없음"): continue
-            for x0 in {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2}.get(len(self.slots()), SLOT_X):
+            for x0 in {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2, 1: self.SLOT_X1}.get(len(self.slots()), SLOT_X):
                 self.tap(x0 + 50, 1480, "칸 닫기"); time.sleep(0.8)
                 self.grab()
                 if not self.has("need_move"): return
@@ -432,6 +440,9 @@ class Bot:
             if r == "timeout":
                 self.snap("turn_timeout"); self.log("  턴을 못 찾음(90초)")
                 self.grab()
+                if not self.mem.get("one") and self.phase() > 0 and self._slot_read(self.scr, self.SLOT_X1) == "e":
+                    # 12-19 에이크: 셋이 쓰러져 칸이 1개(가운데)만 남음 → 1칸 배치로 다시 시도
+                    self.log("  사용 칸 1개로 보고 다시 시도"); self.mem["one"] = True; continue
                 if self.phase() > 0 and not self.mem.get("gave_up"):
                     # 12-19: 아군 2명이 쓰러져 칸이 2개 + '스킬을 이동시키거나 슬롯을 닫아 주세요' 같은 모르는 상황
                     # → 밤새 멈춰 있지 않게 그 판은 포기하고 다시 입장
