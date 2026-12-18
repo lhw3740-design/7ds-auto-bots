@@ -177,7 +177,8 @@ class Bot:
                 if best is None or v > best[2]: best = (x + w // 2, y + h // 2, v)
         return best if best and best[2] >= ncc else None
 
-    SLOT_X3 = [355, 490, 625]     # 아군이 1명 죽으면 사용 칸이 3개로 줄고 가운데로 모임(12-19 실전)
+    SLOT_X3 = [355, 490, 625]
+    SLOT_X2 = [425, 560]     # 아군이 1명 죽으면 사용 칸이 3개로 줄고 가운데로 모임(12-19 실전)
 
     def _slot_read(self, scr, xs):
         out = ""
@@ -204,6 +205,10 @@ class Bot:
         # 12-19 흐레스: 턴 시작에 옮김 표시가 이미 있으면 'cee' → 이것도 3칸 확인으로(연출 오판은 'cce'뿐이었음)
         if p3 in ("eee", "cee") and self.phase() > 0: self.mem["three"] = True
         if self.mem.get("three") and self._valid(p3) and "e" in p3: return p3
+        # 아군 2명이 쓰러지면 칸 2개(12-19 에이크 4페이즈) — 같은 방식으로 'ee'/'ce'로 확인
+        p2 = self._slot_read(scr, self.SLOT_X2)
+        if p2 == "ee" and self.phase() > 0 and "e" not in p3: self.mem["two"] = True
+        if self.mem.get("two") and self._valid(p2) and "e" in p2: return p2
         return p4
 
     def ability(self):
@@ -221,7 +226,7 @@ class Bot:
             if not self.my_turn(): return
             s = self.slots()
             if k < 2 and self.move("남은 칸 채우기(낼 카드 없음)"): continue
-            xs = SLOT_X if len(s) == 4 else self.SLOT_X3
+            xs = {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2}[len(s)]
             i = s.index("e")
             self.tap(xs[i] + 50, 1480, "빈 칸 닫기")
 
@@ -232,7 +237,7 @@ class Bot:
             self.grab()
             if not self.has("need_move"): return
             if k < 3 and self.move("낼 카드 없음"): continue
-            for x0 in (SLOT_X if len(self.slots()) == 4 else self.SLOT_X3):
+            for x0 in {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2}.get(len(self.slots()), SLOT_X):
                 self.tap(x0 + 50, 1480, "칸 닫기"); time.sleep(0.8)
                 self.grab()
                 if not self.has("need_move"): return
