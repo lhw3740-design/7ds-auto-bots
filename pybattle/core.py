@@ -411,7 +411,8 @@ class Bot:
             self.check_stop(); self.grab()
             if self.has_any(["stage_list"]): return True
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
-            if self.has_any(["victory", "defeat"]): self.tap(*self.RESULT_OK, "결과 확인"); time.sleep(3); continue
+            if self.has_any(["victory"]): self.tap(*self.RESULT_OK, "결과 확인"); time.sleep(3); continue
+            if self.has_any(["defeat"]): self.tap(540, 1800, "패배 확인"); time.sleep(3); continue
             self.check_ar()
             # 패배·포기 결과 화면은 앵커가 없음 → 모르는 화면이면 4.5초마다 아래 확인 자리(라타토스크 FAILED 확인과 같은 곳)
             unk = getattr(self, "_unk", 0) + 1; self._unk = unk
