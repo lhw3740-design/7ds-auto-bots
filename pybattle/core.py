@@ -384,7 +384,13 @@ class Bot:
             r = self.wait_turn()
             if r in ("win", "lose"): return r
             if r == "timeout":
-                self.snap("turn_timeout"); self.log("  턴을 못 찾음(90초)"); return "stuck"
+                self.snap("turn_timeout"); self.log("  턴을 못 찾음(90초)")
+                self.grab()
+                if self.phase() > 0 and not self.mem.get("gave_up"):
+                    # 12-19: 아군 2명이 쓰러져 칸이 2개 + '스킬을 이동시키거나 슬롯을 닫아 주세요' 같은 모르는 상황
+                    # → 밤새 멈춰 있지 않게 그 판은 포기하고 다시 입장
+                    self.give_up("턴 인식 실패(전투 화면은 그대로)"); return "giveup"
+                return "stuck"
             self.turn_no += 1
             ph = self.phase()
             h = self.hand()
