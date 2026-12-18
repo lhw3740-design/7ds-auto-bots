@@ -184,7 +184,9 @@ class Bot:
             s = scr[1400:1560, x0:x0 + 100]
             m, sd = s.mean(), s.std()
             # 12-19: 필살기 카드가 놓인 칸은 std 71이라 75 기준이면 '-'(턴 아님)로 봐서 90초 멈춤 → 밝기로도 판정
-            out.append("e" if (sd < 35 and m < 115) else ("c" if (sd >= 60 or m >= 130) else "-"))
+            # 12-19: 봉인된(어두운) 카드가 놓인 칸은 std·밝기가 애매해 '-'로 봐서 멈춤 → 빈 칸이 아니면 전부 'c'.
+            # 녹화 3개(스콜·흐레스·에이크)에서 'c…ce…e' 꼴 + Phase 표시로 적 턴 오판 없음 확인.
+            out.append("e" if (sd < 35 and m < 115) else "c")
         return "".join(out)
 
     def my_turn(self, scr=None):
@@ -270,9 +272,10 @@ class Bot:
             if r: return r
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
             if self.my_turn():
-                h = self.hand()
-                if stable is not None and [x[:2] for x in h] == [x[:2] for x in stable]: return "turn"
-                stable = h; time.sleep(0.8); continue
+                # 12-19: 봉인된 카드는 반짝여서 이름이 매번 달라 '같은 손패 두 번'이 안 나와 90초 멈춤 → 칸·카드 수만 비교
+                key = (self.slots(), len(self.hand()))
+                if stable is not None and key == stable: return "turn"
+                stable = key; time.sleep(0.8); continue
             stable = None
             if self.has_any(["skip"]): self.tap(540, 1850, "SKIP")
             self.check_ar()

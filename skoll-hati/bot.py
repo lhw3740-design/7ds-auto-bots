@@ -23,29 +23,34 @@ class Skoll(Bot):
     POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)
 
     # ---- 3페이즈 필살기 게이지: 보스 레벨 원 오른쪽의 노란 점(윗줄 5 + 아랫줄) ----
-    def gauges(self):
-        out = []
-        # 레벨 원은 녹화 3페이즈에서 늘 (198,578)/(598,578) → 그 근처만 2px 간격으로 찾음(4px면 무늬가 어긋나 0.5대로 떨어짐)
+    def gauges(self, samples=6):
+        """필살기 게이지 칸 수. 12-19 사용자: 다음 턴에 찰 칸은 깜빡거림 → 여러 장 찍어 모든 장에서 켜진 칸만 셈"""
+        locs = []
         for name, (cx, cy) in (("badge_l", (198, 578)), ("badge_r", (598, 578))):
             hit = self.find(name, cy - 50, cy + 50, cx - 60, cx + 60, step=2, ncc=0.7)
-            if not hit: out.append(None); continue
-            bx, by = hit[0], hit[1]; n = 0
-            for dy, cnt in ((19, 5), (39, 2)):      # 윗줄 5칸 + 아랫줄 2칸 = 최대 7칸
-                for k in range(cnt):
-                    x, y = bx + 44 + 20 * k, by + dy
-                    if y + 4 >= 1920 or x + 4 >= 1080: continue
-                    p = self.scr[y - 3:y + 4, x - 3:x + 4].reshape(-1, 3).mean(0)
-                    if p[0] > 170 and p[1] > 140 and p[2] < 120: n += 1
-            out.append(n)
-        return out
+            locs.append((hit[0], hit[1]) if hit else None)
+        lit = [None if l is None else [True] * 7 for l in locs]
+        for k in range(samples):
+            if k: time.sleep(0.25); self.grab()
+            for j, l in enumerate(locs):
+                if l is None: continue
+                bx, by = l; idx = 0
+                for dy, cnt in ((19, 5), (39, 2)):
+                    for c in range(cnt):
+                        x, y = bx + 44 + 20 * c, by + dy
+                        p = self.scr[y - 3:y + 4, x - 3:x + 4].reshape(-1, 3).mean(0)
+                        if not (p[0] > 170 and p[1] > 140 and p[2] < 120): lit[j][idx] = False
+                        idx += 1
+        return [None if l is None else sum(l) for l in lit]
 
     def extra(self):
-        try: return "게이지=%s" % (self.gauges(),)
+        try: return "게이지=%s" % (self.gauges(1),)
         except Exception as e: return "게이지 오류 %s" % e
 
     def order(self, ph, lifted):
         if ph in (1, 2):
-            return ["donar1", "esca2", "roxy2", "ult", "roxy1", "merlin1", "nas1", "nas2", "?"]
+            # 12-19 사용자: 1·2페이즈는 잡을 보스를 지정하고 단일기(전체기 안 씀). 자세 해제(도나르 1) → 센 단일기 순
+            return ["donar1", "roxy1", "merlin1", "ult", "nas1", "nas2", "?"]
         if ph == 3 and not lifted:
             # 게이지가 찰 때까지 약한 카드로 턴 넘기기(전체기·필살기·도나르 2스킬 아낌)
             return ["nas2", "nas1", "donar1", "merlin1", "roxy1", "?", "roxy2", "esca2"]
@@ -63,9 +68,10 @@ class Skoll(Bot):
             r = 4 if rank == "U" else rank
             cand.append((order.index(key), -r, pos, name, rank))
         if not cand:
-            # 낼 게 도나르 2스킬뿐이면 어쩔 수 없이(칸을 채워야 턴이 끝남)
-            for pos, name, rank in h:
-                if rank not in ("u", 0): return pos, name, rank
+            # 단일기가 없으면 전체기(록시 2 → 에스카 2), 그것도 없으면 None → 카드 옮기기. 도나르 2스킬은 끝까지 아낌
+            for want in ("roxy2", "esca2"):
+                for pos, name, rank in h:
+                    if name == want and rank not in ("u", 0): return pos, name, rank
             return None
         cand.sort()
         return cand[0][2:]
@@ -87,7 +93,12 @@ class Skoll(Bot):
                     self.play(d2[0][0], "3성 천벌 강타 → 두 적 게이지 3칸 감소(상한 해제)")
                     lifted = self.mem["lifted"] = True; first = False; continue
             p = self.pick(h, ph, lifted, first)
-            if p is None: self.log("  낼 카드 없음"); break
+            if p is None:
+                if not self.move("낼 카드 없음 → 카드 옮기기"):
+                    rest = [x for x in h if x[2] not in ("u", 0)]
+                    if not rest: self.log("  낼 카드 없음"); break
+                    self.play(rest[0][0], "어쩔 수 없이 %s" % rest[0][1])
+                first = False; continue
             self.play(p[0], "%s %s" % (p[1], p[2])); first = False
 
 
