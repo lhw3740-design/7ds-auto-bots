@@ -201,7 +201,8 @@ class Bot:
         if self._valid(p4) and "e" in p4: return p4
         p3 = self._slot_read(scr, self.SLOT_X3)
         # 3칸 배치는 턴 시작(전부 빈 칸 'eee')으로 한 번 확인된 뒤에만 믿음 — 카드 발동 연출 중 'cce' 오판(흐레스 녹화 0092·0192)
-        if p3 == "eee" and self.phase() > 0: self.mem["three"] = True
+        # 12-19 흐레스: 턴 시작에 옮김 표시가 이미 있으면 'cee' → 이것도 3칸 확인으로(연출 오판은 'cce'뿐이었음)
+        if p3 in ("eee", "cee") and self.phase() > 0: self.mem["three"] = True
         if self.mem.get("three") and self._valid(p3) and "e" in p3: return p3
         return p4
 
