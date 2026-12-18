@@ -17,7 +17,7 @@ TARGET = {1: (740, 760), 2: (279, 770)}     # 녹화에서 사용자가 누른 �
 
 class Skoll(Bot):
     NAME = "스콜과 하티"
-    LOOSE = {"phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "sleep": 0.6, "victory": 0.6}
+    LOOSE = {"need_move": 0.6, "phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "sleep": 0.6, "victory": 0.6}
     LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "victory": 60}
     NODE = (700, 725); REGISTER = (540, 1610); START = (548, 1830); RESULT_OK = (465, 1794)
     POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)

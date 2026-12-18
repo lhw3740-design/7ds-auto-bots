@@ -33,7 +33,7 @@ def attr(name):
 
 class Eik(Bot):
     NAME = "에이크쉬르니르"
-    LOOSE = {"phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "phase4": 0.7, "sleep": 0.6, "victory": 0.6}
+    LOOSE = {"need_move": 0.6, "phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "phase4": 0.7, "sleep": 0.6, "victory": 0.6}
     LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "phase4": 45, "victory": 60}
     NODE = (700, 725); REGISTER = (540, 1610); START = (552, 1830); RESULT_OK = (574, 1774)
     POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)

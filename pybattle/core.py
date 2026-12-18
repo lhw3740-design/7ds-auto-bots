@@ -213,6 +213,19 @@ class Bot:
         ys, xs = np.nonzero(red)
         return int(xs.mean()) + 440, int(ys.mean()) + 1240
 
+    def unstick(self):
+        """'스킬을 이동시키거나 슬롯을 닫아 주세요' — 낼 수 있는 카드가 없음. 카드 옮기기(합치기 우선) → 안 되면 빈 칸을 눌러 닫기"""
+        self.log("  낼 카드 없음 안내 → 카드 옮기기/칸 닫기")
+        for k in range(6):
+            self.grab()
+            if not self.has("need_move"): return
+            if k < 3 and self.move("낼 카드 없음"): continue
+            for x0 in (SLOT_X if len(self.slots()) == 4 else self.SLOT_X3):
+                self.tap(x0 + 50, 1480, "칸 닫기"); time.sleep(0.8)
+                self.grab()
+                if not self.has("need_move"): return
+        self.snap("need_move_left")
+
     def give_up(self, why):
         """전투 포기 → 결과 화면(라타토스크 봇과 같은 버튼: 일시정지 → 포기 → 확인)"""
         self.log("  전투 포기: " + why); self.snap("giveup_before")
@@ -304,6 +317,7 @@ class Bot:
             r = self.result_screen()
             if r: return r
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
+            if "need_move" in self.tpl and self.has("need_move"): return "need_move"
             if self.my_turn():
                 # 12-19: 봉인된 카드는 반짝여서 이름이 매번 달라 '같은 손패 두 번'이 안 나와 90초 멈춤 → 칸·카드 수만 비교
                 h = self.hand()
@@ -393,6 +407,8 @@ class Bot:
         while self.turn_no < max_turns:
             r = self.wait_turn()
             if r in ("win", "lose"): return r
+            if r == "need_move":
+                self.unstick(); continue
             if r == "timeout":
                 self.snap("turn_timeout"); self.log("  턴을 못 찾음(90초)")
                 self.grab()
