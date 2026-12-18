@@ -75,8 +75,9 @@ class Hraes(Bot):
             if not cand: cand = [x for x in h if x[0] not in kept] or h
             order = WEAK if not enough else ["valk1", "valk2", "merlin2", "tyr1", "tyr2", "merlin1", "thor1", "thor2"]
             cand.sort(key=lambda x: (order.index(x[1]) if x[1] in order else len(order), x[2] if x[2] != "U" else 4))
-            p = cand[0]
             self.log("  P1 2성 이상 %d장(남김 %s)" % (len(twos), sorted(kept)))
+            if not enough and self.move("P1 2성 만들기(같은 1성 카드 합치기)", merge_only=True): continue
+            p = cand[0]
             self.play(p[0], "%s %s" % (p[1], p[2]))
 
     def p2_first(self):

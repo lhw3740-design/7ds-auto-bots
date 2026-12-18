@@ -272,7 +272,7 @@ class Bot:
             self.bad.add(pos); self.log("    (칸이 안 참 — 칸 %d 이번 턴 제외)" % pos)
         return ok
 
-    def move(self, why=""):
+    def move(self, why="", merge_only=False):
         """카드 옮기기(행동 1회 소모, 사용 칸에 옮김 표시가 들어감). 같은 카드·같은 등급이 떨어져 있으면 옆으로 붙여 합침,
         없으면 맨 왼쪽 카드를 오른쪽 옆 칸으로. 12-19 녹화: 손패 카드를 옆 칸으로 끌면(855→749) 칸에 옮김 아이콘."""
         h = [x for x in self.hand() if x[2] not in ("U", "u", 0)]
@@ -282,6 +282,7 @@ class Bot:
                 if h[a][1] == h[b][1] and h[a][2] == h[b][2] and h[a][1] != "?" and h[a][2] < 3:
                     pair = (h[b][0], h[a][0] + 1); break
             if pair: break
+        if not pair and merge_only: return False
         if not pair:
             allh = self.hand()
             if len(allh) < 2: return False
@@ -303,8 +304,15 @@ class Bot:
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
             if self.my_turn():
                 # 12-19: 봉인된 카드는 반짝여서 이름이 매번 달라 '같은 손패 두 번'이 안 나와 90초 멈춤 → 칸·카드 수만 비교
-                key = (self.slots(), len(self.hand()))
-                if stable is not None and key == stable: return "turn"
+                h = self.hand()
+                key = (self.slots(), len(h))
+                known = sum(1 for x in h if x[1] != "?" and x[2] != 0)
+                same = getattr(self, "_same", 0)
+                same = same + 1 if (stable is not None and key == stable) else 0
+                self._same = same
+                # 12-19 흐레스: 카드 뽑는 연출 중('?0' 5장) 내 턴으로 봐서 엉뚱한 칸을 누름
+                # → 아는 카드 4장 이상이면 2번 같을 때, 아니면(전부 봉인 등) 6번(약 5초) 같을 때 턴으로
+                if same >= (1 if known >= 4 else 5): self._same = 0; return "turn"
                 stable = key; time.sleep(0.8); continue
             stable = None
             if self.has_any(["skip"]): self.tap(540, 1850, "SKIP")
