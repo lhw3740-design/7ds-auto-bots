@@ -339,14 +339,14 @@ class Bot:
             if self.phase():
                 self.log("  전투 화면 도착"); return True
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
-            if self.has_any(["potion_pop"]):
+            if self.has_any(["potion_pop", "potion_pop2"]):
                 if self.potions >= self.max_potions:
                     self.log("  행동력 부족 — 이번 실행 물약 %d개 다 씀 → 멈춤" % self.potions); self.snap("no_stamina")
                     self.tap(*self.POTION_CLOSE, "물약 창 닫기"); raise Stop()
                 self.potions += 1
                 self.tap(*self.POTION_USE, "보유 행동력 물약 1개 사용 (%d/%d, 무료·MAX 안 누름)" % (self.potions, self.max_potions))
                 time.sleep(2); self.grab()
-                if self.has_any(["potion_pop"]):
+                if self.has_any(["potion_pop", "potion_pop2"]):
                     self.log("  물약 사용 안 됨(보유 없음?) → 멈춤"); self.snap("potion_fail"); raise Stop()
                 continue
             if self.has_any(["unlock_pop"]):
