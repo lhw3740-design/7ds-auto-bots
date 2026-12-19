@@ -161,13 +161,29 @@ class Eik(Bot):
             if b > 150 and r < 110: return "spd"
         return None
 
+    def str_immune(self):
+        """근력 피해 면역(빨간 공 + 방패 아이콘)이 아직 있나. 보라 방패 왼쪽에 빨간 공이 있으면 True, 없으면 False,
+        아이콘 줄을 못 찾으면 None. (12-19 실전 화면: 3사이클 뒤 빨간 방패가 사라지고 빨강+칼만 남음)"""
+        a = self.scr[::2, ::2].astype(int)
+        R, G, B = a[..., 0], a[..., 1], a[..., 2]
+        pur = ((R > 110) & (B > 170) & (G < 90))[20:44, 90:360]
+        ys, xs = np.nonzero(pur)
+        if len(xs) < 6: return None
+        px = int(xs.min()) + 90
+        red = ((R > 170) & (G < 120) & (B < 120))[20:44, 90:px - 4]
+        return int(red.sum()) >= 8
+
     def p4(self):
         """사용자 12-19 저녁: 신호등은 턴을 넘어 이어짐(1턴 근·체·속·근 → 2턴 체·속·근·체). 보스 HP바 위 '속성+칼' 아이콘이
         다음에 쓸 속성. 스킬은 최대한 넘기지 않음. 3사이클(4페이즈 4번째 턴)부터 근력 차례에 프레이 필살기."""
         CYC = ["str", "hp", "spd"]
         cyc = self.mem.get("cycle", 0)
-        late = cyc >= 3
         self.grab()
+        imm = self.str_immune()
+        # 사용자 12-19 저녁: 근력 면역(빨간 방패)이 사라지면 바로 프레이 필살기(보통 근·체·속 3사이클 뒤 4번째 근력 카드).
+        # 아이콘을 못 읽으면 예전처럼 4페이즈 4번째 턴부터
+        late = (imm is False) or (imm is None and cyc >= 3)
+        self.log("  P4 근력 면역 %s → 프레이 필살기 %s" % ({True: "있음", False: "풀림", None: "모름"}[imm], "허용" if late else "아낌"))
         seen = self.need_attr()
         start = seen or self.mem.get("seq_next", "str")
         self.log("  P4 다음 속성 %s(아이콘 %s)" % (start, seen))
