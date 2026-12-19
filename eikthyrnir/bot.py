@@ -143,8 +143,10 @@ class Eik(Bot):
             self.finish("P3 남은 칸")
 
     def p4(self):
-        cyc = self.mem.get("cycle", 0)
-        seq = [("str", ["ult_frey"] if cyc >= 3 else []), ("hp", []), ("spd", [])]
+        cyc = self.mem.get("cycle", 0); done = 0
+        # 완성 사이클 3번 뒤, 또는 4페이즈 6턴째부터(사이클이 계속 안 채워져도 필살기를 썩히지 않게) 프레이 필살기
+        late = cyc >= 3 or self.mem.get("pt4", 0) >= 6
+        seq = [("str", ["ult_frey"] if late else []), ("hp", []), ("spd", [])]
         for a, first in seq:
             self.grab()
             if not self.my_turn(): return
@@ -153,18 +155,21 @@ class Eik(Bot):
                             "spd": ["thor1", "thor2", "ult_thor"]}[a]
             # 12-19 실전: 근력 카드가 없을 때 2사이클에 프레이 필살기를 써 버려 4사이클(근력 면역 풀린 뒤) 절명이 없었음
             # → 3사이클까지는 프레이 필살기를 아예 안 냄(사용자: 4번째 사이클 시작에 프레이 필살기)
-            if a == "str" and cyc < 3: pref = [p for p in pref if p != "ult_frey"]
+            if a == "str" and not late: pref = [p for p in pref if p != "ult_frey"]
             ok = False
             for nm in pref:
                 m = [x for x in h if x[1] == nm]
                 if m:
                     ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 사이클 %d %s %s" % (cyc + 1, a, nm)); break
+            if ok: done += 1
             if not ok:
                 # 사용자: 순서 카드가 없으면 합치기 우선 → 그다음 풀린 속성 → 아무 스킬. 12-19 실전: 프레이가 쓰러지면 근력 카드가
                 # 영영 없어 매 턴 옮기기만 함 → 합치기 한 번 해 보고 다음 속성으로 넘어감
                 self.log("  P4 %s 카드 없음 → 합치기 시도 후 다음 속성" % a)
                 self.move("P4 %s 없음(합치기)" % a, merge_only=True)
-        self.mem["cycle"] = cyc + 1
+        # 12-19 실전: 근력이 빠진 사이클도 세서 실제로는 2사이클 뒤에 프레이 필살기를 씀 → 세 장을 다 낸 사이클만 셈
+        self.mem["cycle"] = cyc + (1 if done == 3 else 0)
+        self.log("  P4 이번 턴 %d/3장 → 완성 사이클 %d" % (done, self.mem["cycle"]))
         self.finish("P4 4번째 행동")
 
 
