@@ -140,6 +140,12 @@ class Skoll(Bot):
             self.grab()
             if not self.my_turn(): break
             h = self.hand()
+            if ph == 3 and lifted and first:
+                # 12-19 4차 1판: 해제 뒤 스콜만 쓰러지고 하티가 남아 30턴 정체(상한 해제는 2턴짜리 버프, 한쪽이 죽으면 다시 못 품)
+                # → 해제 뒤 3턴이 지나도 3페이즈면 포기하고 다시 시작(사용자: 하나가 죽으면 다시 시작이 빠름)
+                self.mem["lift_turns"] = self.mem.get("lift_turns", 0) + 1
+                if self.mem["lift_turns"] > 3:
+                    self.give_up("상한 해제 뒤 3턴이 지나도 3페이즈(보스 하나만 남아 정체)"); return
             if ph == 3 and not lifted:
                 # 게이지는 턴 첫 화면에서만 읽음(카드를 놓으면 화면이 확대돼 점 위치가 어긋남 — 12-19 실전 0/4 오락가락)
                 g = self.read_gauges() if first else self.mem.get("g_turn", [None, None])
