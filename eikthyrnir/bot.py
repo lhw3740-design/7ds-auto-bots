@@ -144,14 +144,16 @@ class Eik(Bot):
 
     def p4(self):
         cyc = self.mem.get("cycle", 0)
-        seq = [("str", ["ult_frey"] if cyc == 3 else []), ("hp", []), ("spd", [])]
+        seq = [("str", ["ult_frey"] if cyc >= 3 else []), ("hp", []), ("spd", [])]
         for a, first in seq:
             self.grab()
             if not self.my_turn(): return
             h = [x for x in self.usable() if attr(x[1]) == a]
             pref = first + {"str": ["frey1", "frey2", "ult_frey"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld", "skuld2"],
                             "spd": ["thor1", "thor2", "ult_thor"]}[a]
-            if a == "str" and cyc < 3: pref = [p for p in pref if p != "ult_frey"] + ["ult_frey"]
+            # 12-19 실전: 근력 카드가 없을 때 2사이클에 프레이 필살기를 써 버려 4사이클(근력 면역 풀린 뒤) 절명이 없었음
+            # → 3사이클까지는 프레이 필살기를 아예 안 냄(사용자: 4번째 사이클 시작에 프레이 필살기)
+            if a == "str" and cyc < 3: pref = [p for p in pref if p != "ult_frey"]
             ok = False
             for nm in pref:
                 m = [x for x in h if x[1] == nm]
