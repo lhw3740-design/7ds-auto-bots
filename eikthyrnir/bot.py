@@ -59,7 +59,8 @@ class Eik(Bot):
             self.grab()
             if not self.my_turn(): return
             if not self.move(why):
-                h = self.usable()
+                # 12-19 실전: 옮기기 실패 때 아무 카드로 프레이 필살기를 써 버려 4사이클 절명용이 없어짐 → 필살기는 안 냄
+                h = [x for x in self.usable() if not x[1].startswith("ult") and x[2] != "U"]
                 if not h: return
                 self.play(h[0][0], "%s(옮기기 실패) %s" % (why, h[0][1]))
 
@@ -81,11 +82,11 @@ class Eik(Bot):
                 self.log("  P1 고정 카드 %s 없음 → 센 카드" % name); self.dmg(); return
         self.finish()
 
-    def dmg(self):
+    def dmg(self, save=()):
         for _ in range(6):
             self.grab()
             if not self.my_turn(): return
-            h = self.usable()
+            h = [x for x in self.usable() if x[1] not in save]
             if not h: self.finish(); return
             h.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99, -self.rank(x)))
             self.play(h[0][0], "%s %s" % (h[0][1], h[0][2]))
@@ -122,7 +123,8 @@ class Eik(Bot):
 
     def p3(self, n):
         if n % 2 == 0:
-            self.log("  P3 짝수 턴(가호 유지) → 센 카드"); self.dmg(); return
+            # 12-19 실전: 여기서 프레이·토르 필살기를 써서 4페이즈(4사이클 절명, 속력 카드 부족)에 없었음 → 아껴 둠
+            self.log("  P3 짝수 턴(가호 유지) → 센 카드(프레이·토르 필살기는 4페이즈용으로 아낌)"); self.dmg(save=("ult_frey", "ult_thor")); return
         h = self.usable()
         a, c = self.best_attr([x for x in h if x[1] != "skuld2"])
         self.log("  P3 홀수 턴: 가호용 %s 3장 (보유 %d)" % (a, c))

@@ -193,7 +193,8 @@ class Bot:
             # 12-19 흐레스: 봉인된 분홍·빨강 카드(56,26,29)가 빈 칸처럼 어두움 → 빨강이 초록의 1.6배 넘으면 카드
             empty = sd < 35 and m < 115 and not r > 1.6 * g + 5
             # 12-19 에이크: '스킬을 이동시키거나 슬롯을 닫아 주세요' 때 빈 칸이 청록으로 빛남(std 39) → 빈 칸
-            if not empty and sd < 45 and m < 90 and g > 1.8 * r + 10 and b > 1.8 * r + 10: empty = True
+            # 12-19 에이크 4페이즈: 칸이 없는 연출 중 풀밭 배경(빨강 13~17)도 이 조건에 걸려 'ccce' 가짜 턴 → 빛나는 칸은 빨강 ~35
+            if not empty and sd < 45 and m < 90 and r > 25 and g > 1.8 * r + 10 and b > 1.8 * r + 10: empty = True
             out += "e" if empty else "c"
         return out
 
