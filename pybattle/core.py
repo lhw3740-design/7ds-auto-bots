@@ -439,6 +439,17 @@ class Bot:
             time.sleep(1.5)
         return False
 
+    def turn_jpg(self, tag=""):
+        """턴 시작 화면을 작은 jpg로(frames/turns/) — 진 판의 원인 분석용(12-19). 최근 400장만 남김"""
+        try:
+            d = os.path.join(self.frames, "turns"); os.makedirs(d, exist_ok=True)
+            n = datetime.datetime.now().strftime("%m%d_%H%M%S") + "_t%02d%s.jpg" % (self.turn_no, tag)
+            Image.fromarray(self.scr.astype(np.uint8)).resize((540, 960)).save(os.path.join(d, n), quality=80)
+            fs = sorted(os.listdir(d))
+            for f in fs[:-400]: os.remove(os.path.join(d, f))
+        except Exception as e:
+            self.log("  turn_jpg 오류 %s" % e)
+
     def battle(self, max_turns=40):
         self.turn_no = 0; self.mem = {}
         while self.turn_no < max_turns:
@@ -459,6 +470,7 @@ class Bot:
                 return "stuck"
             self.turn_no += 1
             ph = self.phase()
+            self.turn_jpg()
             h = self.hand()
             self.log("턴 %d  페이즈 %s  손패 %s  칸 %s" % (self.turn_no, ph, " ".join("%s%s" % (n, k) for _, n, k in h), self.slots()))
             self.bad = set()

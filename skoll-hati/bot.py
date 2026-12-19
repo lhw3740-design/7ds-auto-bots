@@ -43,6 +43,28 @@ class Skoll(Bot):
                         idx += 1
         return [None if l is None else sum(l) for l in lit]
 
+    def read_gauges(self):
+        """12-19 실전 3판째: 어빌리티 연출 직후 한 번 읽은 None + '지정 해제' 탭(실제로는 지정이 걸려 화면 확대)으로
+        멀쩡한 판을 포기함(포기 직전 화면은 [7, 5]). → 여러 번 다시 읽고, 지정 탭이 안 통하면 되돌려 다시 읽음."""
+        g = [None, None]
+        for k in range(4):
+            if k: time.sleep(1); self.grab()
+            g = self.gauges()
+            if None not in g: return g
+        if not self.mem.get("p3_untarget"):
+            self.mem["p3_untarget"] = True
+            self.tap(*TARGET[2], "P3 대상 지정 해제(두 보스 게이지 보려고)")
+            for k in range(3):
+                time.sleep(1.2); self.grab()
+                g2 = self.gauges()
+                if None not in g2: return g2
+            self.tap(*TARGET[2], "P3 지정 탭 되돌림(게이지가 그대로 안 보임)")
+            for k in range(3):
+                time.sleep(1.2); self.grab()
+                g2 = self.gauges()
+                if None not in g2: return g2
+        return g
+
     def extra(self):
         try: return "게이지=%s" % (self.gauges(1),)
         except Exception as e: return "게이지 오류 %s" % e
@@ -112,18 +134,17 @@ class Skoll(Bot):
             h = self.hand()
             if ph == 3 and not lifted:
                 # 게이지는 턴 첫 화면에서만 읽음(카드를 놓으면 화면이 확대돼 점 위치가 어긋남 — 12-19 실전 0/4 오락가락)
-                g = self.gauges() if first else self.mem.get("g_turn", [None, None])
-                if None in g and not self.mem.get("p3_untarget"):
-                    # 12-19 실전: 2페이즈에 지정한 스콜이 3페이즈에도 지정돼 있어 화면이 스콜 쪽으로 당겨지고 하티 게이지가 안 보임
-                    # → 지정한 보스를 다시 눌러 지정 해제(라타토스크와 같은 규칙: 지정된 대상을 다시 누르면 해제)
-                    self.mem["p3_untarget"] = True
-                    self.tap(*TARGET[2], "P3 대상 지정 해제(두 보스 게이지 보려고)"); time.sleep(1.5); self.grab()
-                    g = self.gauges()
+                g = self.read_gauges() if first else self.mem.get("g_turn", [None, None])
                 d2 = [x for x in h if x[1] == "donar2" and x[2] == 3]
                 self.mem["g_turn"] = g
                 self.log("  P3 게이지 %s, 3성 천벌 강타 %d장" % (g, len(d2)))
                 seen = [x for x in g if x is not None]
-                if len(seen) == 1:
+                if first:   # 한 턴에 한 번만 셈(턴 안에서는 g_turn 재사용)
+                    self.mem["miss"] = self.mem.get("miss", 0) + 1 if len(seen) == 1 else 0
+                miss = self.mem.get("miss", 0)
+                if first and len(seen) == 1 and miss < 2:
+                    self.snap("gauge_one_missing"); self.log("  게이지 하나 안 보임 — 이번 턴은 포기 안 하고 다음 턴에 다시 확인")
+                if len(seen) == 1 and miss >= 2:
                     # 12-19 사용자: 둘 중 하나가 쓰러지면 게이지를 3칸 줄여도 받는 피해 억제(최대 HP 5%)가 안 풀림 → 다시 시작이 빠름
                     self.give_up("3페이즈 상한 해제 전에 보스 하나가 쓰러짐(게이지 %s)" % g); return
                 if d2 and len(seen) == 2 and all(x >= 3 for x in seen):
