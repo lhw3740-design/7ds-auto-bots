@@ -74,7 +74,9 @@ class Skoll(Bot):
             # 12-19 사용자: 1·2페이즈는 잡을 보스를 지정하고 단일기(전체기 안 씀). 자세 해제(도나르 1) → 센 단일기 순
             # 12-19 실전 2판: 넷째 장으로 나시엔스 1(약함)을 내서 1페이즈를 한 턴에 못 넘김(사용자는 한 턴) → 단일기 다음은
             # 사용자가 꼽은 센 카드(록시 2·에스카 2)를 나시엔스보다 먼저. 사용자 녹화 P1·P2도 넷째 장이 록시 플레임 그라인더.
-            return ["donar1", "breaknas", "roxy1", "merlin1", "ult", "roxy2", "esca2", "nas1", "nas2", "?"]
+            # donar2x = 3페이즈용 1장(가장 높은 등급)을 남기고 남는 천벌 강타(전체 150%) — 1·2페이즈를 한 턴에 못 넘겨
+            # 빙결·봉인당하던 판(12-19 실전) 대응으로 나시엔스보다 먼저 씀
+            return ["donar1", "breaknas", "roxy1", "merlin1", "ult", "roxy2", "esca2", "donar2x", "nas1", "nas2", "?"]
         if ph == 3 and not lifted:
             # 게이지가 찰 때까지 약한 카드로 턴 넘기기(전체기·필살기·도나르 2스킬 아낌)
             # 12-19 실전: 도나르가 봉인(회색 카드)되면 인식이 '?'가 되는데, 봇이 '?'를 내다가 봉인된 3성 천벌 강타를 버림
@@ -85,10 +87,14 @@ class Skoll(Bot):
     def pick(self, h, ph, lifted, first):
         order = self.order(ph, lifted)
         cand = []
+        d2 = sorted([x for x in h if x[1] == "donar2" and x[2] not in ("u", 0)], key=lambda x: -x[2])
+        keep = d2[0][0] if d2 else None
         for pos, name, rank in h:
             if rank in ("u", 0): continue
+            if name == "donar2" and ph in (1, 2) and pos != keep: name = "donar2x"
             if name == "donar2" and not (ph == 3 and lifted): continue
             key = name if name in order else ("ult" if rank == "U" else "?")
+            if name == "donar2x": name = "donar2"
             if key not in order: continue
             if key == "donar1" and ph in (1, 2) and not first: key = "nas1"   # 자세 해제는 턴 첫 장만, 나머지는 약한 단일기 취급
             # 도나르 1이 없으면 2성 이상 베노머스 댄스(자세 해제)를 첫 장으로
