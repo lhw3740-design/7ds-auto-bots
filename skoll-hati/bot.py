@@ -50,7 +50,9 @@ class Skoll(Bot):
     def order(self, ph, lifted):
         if ph in (1, 2):
             # 12-19 사용자: 1·2페이즈는 잡을 보스를 지정하고 단일기(전체기 안 씀). 자세 해제(도나르 1) → 센 단일기 순
-            return ["donar1", "roxy1", "merlin1", "ult", "nas1", "nas2", "?"]
+            # 12-19 실전 2판: 넷째 장으로 나시엔스 1(약함)을 내서 1페이즈를 한 턴에 못 넘김(사용자는 한 턴) → 단일기 다음은
+            # 사용자가 꼽은 센 카드(록시 2·에스카 2)를 나시엔스보다 먼저. 사용자 녹화 P1·P2도 넷째 장이 록시 플레임 그라인더.
+            return ["donar1", "breaknas", "roxy1", "merlin1", "ult", "roxy2", "esca2", "nas1", "nas2", "?"]
         if ph == 3 and not lifted:
             # 게이지가 찰 때까지 약한 카드로 턴 넘기기(전체기·필살기·도나르 2스킬 아낌)
             return ["nas2", "nas1", "donar1", "merlin1", "roxy1", "?", "roxy2", "esca2"]
@@ -65,6 +67,8 @@ class Skoll(Bot):
             key = name if name in order else ("ult" if rank == "U" else "?")
             if key not in order: continue
             if key == "donar1" and ph in (1, 2) and not first: key = "nas1"   # 자세 해제는 턴 첫 장만, 나머지는 약한 단일기 취급
+            # 도나르 1이 없으면 2성 이상 베노머스 댄스(자세 해제)를 첫 장으로
+            if key == "nas1" and name == "nas1" and ph in (1, 2) and first and rank in (2, 3): key = "breaknas"
             r = 4 if rank == "U" else rank
             cand.append((order.index(key), -r, pos, name, rank))
         if not cand:
@@ -76,16 +80,32 @@ class Skoll(Bot):
         cand.sort()
         return cand[0][2:]
 
+    def use_ability(self):
+        """12-19 사용자: 에스카노르&멀린 어빌리티(라이트닝 플러리, 재사용 3턴)를 안 씀 → 빛나면 턴 처음에 누르고,
+        연출이 끝난 뒤에도 그대로 빛나면(눌림이 씹힘) 한 번 더 누름. 녹화 0114: 한 번 탭으로 바로 발동."""
+        for k in range(2):
+            self.grab()
+            ab = self.ability()
+            if not ab:
+                if k: self.log("  어빌리티 발동 확인(빛 꺼짐)")
+                return
+            self.tap(ab[0], ab[1], "에스카노르&멀린 어빌리티" + (" (다시)" if k else ""))
+            t0 = time.time()
+            time.sleep(2.5)
+            while time.time() - t0 < 10:
+                self.grab()
+                if self.my_turn(): break
+                time.sleep(0.7)
+        self.grab()
+        if self.ability(): self.snap("ability_still_lit"); self.log("  어빌리티가 아직 빛남(발동 안 됨?)")
+
     def turn(self, ph):
         lifted = self.mem.get("lifted", False)
         if ph in TARGET and not self.mem.get("tgt%d" % ph):
             self.tap(*TARGET[ph], "P%d 대상 지정" % ph); self.mem["tgt%d" % ph] = True; time.sleep(1)
         first = True
         self.grab()
-        ab = self.ability()
-        if ab and ph >= 2:
-            # 12-19 사용자: 에스카노르&멀린 어빌리티(라이트닝 플러리, 재사용 3턴)도 쓴다 — 빛나면 턴 처음에 누름
-            self.tap(ab[0], ab[1], "에스카노르&멀린 어빌리티"); time.sleep(3)
+        self.use_ability()
         for _ in range(8):
             self.grab()
             if not self.my_turn(): break

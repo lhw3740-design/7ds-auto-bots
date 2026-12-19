@@ -163,7 +163,9 @@ class Bot:
 
     def has(self, name, scr=None):
         n, m = self.score(name, scr)
-        return n >= self.LOOSE.get(name, 0.80) and m <= self.LOOSE_MAD.get(name, 32)
+        # 12-19 스콜: 안내 글자가 반투명이라 배경에 따라 MAD 32 넘음(0.85/32.2) → 턴 못 찾음 90초 → 기본값을 느슨하게
+        dn, dm = (0.6, 65) if name == "need_move" else (0.80, 32)
+        return n >= self.LOOSE.get(name, dn) and m <= max(self.LOOSE_MAD.get(name, dm), dm)
 
     def find(self, name, y0, y1, x0=0, x1=1080, step=4, ncc=0.75, scr=None):
         scr = self.scr if scr is None else scr
@@ -241,14 +243,21 @@ class Bot:
     def unstick(self):
         """'스킬을 이동시키거나 슬롯을 닫아 주세요' — 낼 수 있는 카드가 없음. 카드 옮기기(합치기 우선) → 안 되면 빈 칸을 눌러 닫기"""
         self.log("  낼 카드 없음 안내 → 카드 옮기기/칸 닫기")
-        for k in range(6):
+        t = 0
+        for k in range(7):
             self.grab()
             if not self.has("need_move"): return
-            if k < 3 and self.move("낼 카드 없음"): continue
-            for x0 in {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2, 1: self.SLOT_X1}.get(len(self.slots()), SLOT_X):
-                self.tap(x0 + 50, 1480, "칸 닫기"); time.sleep(0.8)
+            if k < 2 and self.move("낼 카드 없음"): continue
+            # 안내 글자가 칸 위에 겹쳐 칸 읽기가 틀림(12-19 스콜: 아군 2명 빙결로 칸 2개인데 'cccc') → 알려진 배치부터 차례로 눌러 봄
+            known = [n for n, f in ((1, "one"), (2, "two"), (3, "three")) if self.mem.get(f)]
+            order = known + [n for n in (2, 3, 1, 4) if n not in known]
+            n = order[min(t, len(order) - 1)]; t += 1
+            for x0 in {4: SLOT_X, 3: self.SLOT_X3, 2: self.SLOT_X2, 1: self.SLOT_X1}[n]:
+                self.tap(x0 + 50, 1480, "칸 닫기(%d칸 배치)" % n); time.sleep(0.8)
                 self.grab()
-                if not self.has("need_move"): return
+                if not self.has("need_move"):
+                    if n < 4: self.mem[{1: "one", 2: "two", 3: "three"}[n]] = True
+                    return
         self.snap("need_move_left")
 
     def give_up(self, why):
