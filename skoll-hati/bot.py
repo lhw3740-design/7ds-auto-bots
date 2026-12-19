@@ -77,7 +77,9 @@ class Skoll(Bot):
             return ["donar1", "breaknas", "roxy1", "merlin1", "ult", "roxy2", "esca2", "nas1", "nas2", "?"]
         if ph == 3 and not lifted:
             # 게이지가 찰 때까지 약한 카드로 턴 넘기기(전체기·필살기·도나르 2스킬 아낌)
-            return ["nas2", "nas1", "donar1", "merlin1", "roxy1", "?", "roxy2", "esca2"]
+            # 12-19 실전: 도나르가 봉인(회색 카드)되면 인식이 '?'가 되는데, 봇이 '?'를 내다가 봉인된 3성 천벌 강타를 버림
+            # (봉인된 카드를 내면 효과 없이 사라짐) → 상한 해제 전엔 '?' 카드를 절대 안 냄
+            return ["nas2", "nas1", "donar1", "merlin1", "roxy1", "roxy2", "esca2"]
         return ["esca2", "roxy2", "ult", "roxy1", "merlin1", "donar1", "nas1", "nas2", "?"]
 
     def pick(self, h, ph, lifted, first):
@@ -153,7 +155,7 @@ class Skoll(Bot):
             p = self.pick(h, ph, lifted, first)
             if p is None:
                 if not self.move("낼 카드 없음 → 카드 옮기기"):
-                    rest = [x for x in h if x[2] not in ("u", 0)]
+                    rest = [x for x in h if x[2] not in ("u", 0) and not (ph == 3 and not lifted and x[1] in ("?", "donar2"))]
                     if not rest: self.log("  낼 카드 없음"); break
                     self.play(rest[0][0], "어쩔 수 없이 %s" % rest[0][1])
                 first = False; continue
