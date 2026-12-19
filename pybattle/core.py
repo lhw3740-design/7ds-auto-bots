@@ -427,7 +427,12 @@ class Bot:
                     self.tap(*self.POTION_CLOSE, "물약 창 닫기"); raise Stop()
                 self.potions += 1
                 self.tap(*self.POTION_USE, "보유 행동력 물약 1개 사용 (%d/%d, 무료·MAX 안 누름)" % (self.potions, self.max_potions))
-                time.sleep(2); self.grab()
+                # 12-19 19:10: 서버 응답(로딩 원)이 늦어 2초 뒤에도 창이 남아 '보유 없음'으로 멈춤(실제로는 사용됨, 보유 124)
+                # → 8초까지 창이 닫히길 기다림
+                t0 = time.time()
+                while True:
+                    time.sleep(1.5); self.grab()
+                    if not self.has_any(["potion_pop", "potion_pop2"]) or time.time() - t0 > 8: break
                 if self.has_any(["potion_pop", "potion_pop2"]):
                     self.log("  물약 사용 안 됨(보유 없음?) → 멈춤"); self.snap("potion_fail"); raise Stop()
                 continue
