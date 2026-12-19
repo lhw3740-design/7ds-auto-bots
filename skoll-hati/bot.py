@@ -150,6 +150,14 @@ class Skoll(Bot):
                 # 게이지는 턴 첫 화면에서만 읽음(카드를 놓으면 화면이 확대돼 점 위치가 어긋남 — 12-19 실전 0/4 오락가락)
                 g = self.read_gauges() if first else self.mem.get("g_turn", [None, None])
                 d2 = [x for x in h if x[1] == "donar2" and x[2] == 3]
+                seen0 = [x for x in g if x is not None]
+                if not d2 and len(seen0) == 2 and all(x >= 3 for x in seen0):
+                    # 12-19 5차 1판: 턴 시작 손패엔 3성 천벌 강타가 있었는데 이 순간 읽기에서 빠져 게이지 [5,6]인 턴을 놓침
+                    # → 게이지가 준비됐으면 손패를 몇 번 다시 읽어 봄
+                    for _ in range(4):
+                        time.sleep(0.6); self.grab(); h = self.hand()
+                        d2 = [x for x in h if x[1] == "donar2" and x[2] == 3]
+                        if d2: self.log("  (다시 읽어 3성 천벌 강타 찾음)"); break
                 self.mem["g_turn"] = g
                 self.log("  P3 게이지 %s, 3성 천벌 강타 %d장" % (g, len(d2)))
                 seen = [x for x in g if x is not None]
