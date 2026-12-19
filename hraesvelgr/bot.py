@@ -72,8 +72,13 @@ class Hraes(Bot):
             twos.sort(key=lambda x: DMG.index(x[1]) if x[1] in DMG else 99)
             kept = {x[0] for x in twos[:keep]}
             enough = len(twos) >= 3
-            cand = [x for x in h if x[0] not in kept and x[2] != "U"]
-            if not cand: cand = [x for x in h if x[0] not in kept] or h
+            # 12-19 6차: 턴 중간에 손패 읽기가 흔들려(봉인 깜빡임) 남겨 둘 2성을 내 버림 → 1성(이름 아는 것)만 냄.
+            # 2성은 3장 넘게 있을 때 남는 것만. 낼 게 없으면 카드 옮기기(턴 넘김)
+            cand = [x for x in h if x[2] == 1 and x[1] != "?"]
+            if not cand and len(twos) > 3: cand = [x for x in twos[3:]]
+            if not cand:
+                if not self.move("P1 1성 카드 없음 → 카드 옮기기"): self.log("  P1 낼 1성 없음"); return
+                continue
             order = WEAK if not enough else ["valk1", "valk2", "merlin2", "tyr1", "tyr2", "merlin1", "thor1", "thor2"]
             cand.sort(key=lambda x: (order.index(x[1]) if x[1] in order else len(order), x[2] if x[2] != "U" else 4))
             self.log("  P1 2성 이상 %d장(남김 %s)" % (len(twos), sorted(kept)))
