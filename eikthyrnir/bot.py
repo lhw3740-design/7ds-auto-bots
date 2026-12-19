@@ -9,7 +9,7 @@ P4: 한 턴에 근력 1 → 체력 1 → 속력 1, 남은 행동은 카드 옮�
     체력 차례엔 티르 우선(개성: 적 1명일 때 스킬 사용 시 적 버프 해제 — 보스 회복 버프 대응).
     근→체→속 3사이클 뒤 근력 면역 풀림 → 4번째 사이클 시작에 프레이 필살기(절명).
 """
-import os, sys
+import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from pybattle.core import Bot
 
@@ -158,10 +158,17 @@ class Eik(Bot):
             # → 3사이클까지는 프레이 필살기를 아예 안 냄(사용자: 4번째 사이클 시작에 프레이 필살기)
             if a == "str" and not late: pref = [p for p in pref if p != "ult_frey"]
             ok = False
-            for nm in pref:
-                m = [x for x in h if x[1] == nm]
-                if m:
-                    ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 사이클 %d %s %s" % (cyc + 1, a, nm)); break
+            for attempt in range(2):
+                if attempt:
+                    # 한 번 '안 참'이면 손패를 다시 읽어 한 번 더(정렬 중 오탭 대비)
+                    time.sleep(0.8); self.grab(); self.bad = set()
+                    if not self.my_turn(): return
+                    h = [x for x in self.usable() if attr(x[1]) == a]
+                for nm in pref:
+                    m = [x for x in h if x[1] == nm]
+                    if m:
+                        ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 사이클 %d %s %s" % (cyc + 1, a, nm)); break
+                if ok or not any(x[1] in pref for x in h): break
             if ok: done += 1
             if not ok:
                 # 사용자: 순서 카드가 없으면 합치기 우선 → 그다음 풀린 속성 → 아무 스킬. 12-19 실전: 프레이가 쓰러지면 근력 카드가

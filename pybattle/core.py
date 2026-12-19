@@ -335,6 +335,10 @@ class Bot:
             time.sleep(0.4)
         if not ok:
             self.bad.add(pos); self.log("    (칸이 안 참 — 칸 %d 이번 턴 제외)" % pos)
+        else:
+            # 12-19 에이크 4페이즈: 카드를 내면 손패가 오른쪽으로 미끄러져 다시 정렬됨 → 곧바로 손패를 읽어 누르면
+            # 엉뚱한 칸(빈 자리)을 눌러 '안 참' → 사이클이 깨짐. 정렬될 시간을 줌
+            time.sleep(0.6)
         return ok
 
     def move(self, why="", merge_only=False, max_rank=2):
