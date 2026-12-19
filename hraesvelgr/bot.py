@@ -105,7 +105,8 @@ class Hraes(Bot):
         h = self.usable(self.hand())
         n = self.fill()
         br = [x for x in h if x[1] in BREAK]
-        other = [x for x in h if x[1] not in BREAK]
+        # 12-19 실전: 멀린 더블 마나 퓨전(쇄도)은 3페이즈 불사 스택 +2 → 절대 안 냄(그 판 18턴 끌다 짐). 남는 칸은 카드 옮기기
+        other = [x for x in h if x[1] not in BREAK and x[1] not in ("merlin2", "?")]
         br.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99))
         pick = br[:n]
         if len(pick) < n:
@@ -122,7 +123,14 @@ class Hraes(Bot):
             m = [x for x in h if x[1] == name]
             if not m: continue
             self.play(m[0][0], "P3 %s %s" % (m[0][1], m[0][2]))
-        self.by_order(DMG)     # 남은 칸(인식 실패 등)
+        # 남은 칸: 쇄도 카드 대신 카드 옮기기(합치기 우선 → 다음 턴 손패가 바뀜)
+        for _ in range(4):
+            self.grab()
+            if not self.my_turn(): return
+            h = [x for x in self.usable(self.hand()) if x[1] in BREAK]
+            if h:
+                h.sort(key=lambda x: CRIT.get(who(x[1]), -1)); self.play(h[0][0], "P3 남은 칸 %s" % h[0][1]); continue
+            if not self.move("P3 쇄도(멀린 2) 대신 카드 옮기기"): break
 
 
 if __name__ == "__main__":
