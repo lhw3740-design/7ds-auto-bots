@@ -173,8 +173,8 @@ class Eik(Bot):
             if not ok:
                 # 사용자: 순서 카드가 없으면 합치기 우선 → 그다음 풀린 속성 → 아무 스킬. 12-19 실전: 프레이가 쓰러지면 근력 카드가
                 # 영영 없어 매 턴 옮기기만 함 → 합치기 한 번 해 보고 다음 속성으로 넘어감
-                self.log("  P4 %s 카드 없음 → 합치기 시도 후 다음 속성" % a)
-                self.move("P4 %s 없음(합치기)" % a, merge_only=True)
+                # 12-19 저녁 사용자: 4페이즈는 최대한 스킬을 넘기지 말 것 → 합치기로 행동을 쓰지 않고 다음 속성으로(남는 칸은 스킬로 채움)
+                self.log("  P4 %s 카드 없음 → 다음 속성(남는 칸은 스킬로)" % a)
         # 12-19 실전: 근력이 빠진 사이클도 세서 실제로는 2사이클 뒤에 프레이 필살기를 씀 → 세 장을 다 낸 사이클만 셈
         # 12-19 저녁 6연패 분석: 이긴 판은 4페이즈 4~6턴에 끝남. '세 장 다 낸 사이클만 세기'로 바꾼 뒤 프레이 필살기가 늦어져
         # 보스 턴이 늘고 아군이 쓰러짐 → 원래대로 4페이즈 턴마다 1사이클로 셈(4번째 턴 시작에 필살기)
@@ -190,7 +190,17 @@ class Eik(Bot):
                 if not h: break
                 h.sort(key=lambda x: self.rank(x))
                 self.play(h[0][0], "P4 패 돌리기 %s %s" % (h[0][1], h[0][2]))
-        self.finish("P4 4번째 행동")
+        # 12-19 저녁 사용자: 근력 피해 면역이 풀린 상태에서 프레이 스킬을 썼으면 더 빨리 깼을 것 → 남는 칸은 옮기기 대신 스킬.
+        # 프레이(근력) 단일기 우선 → 티르·스쿨드 공격 → 토르 → 스쿨드 자세. 필살기는 위 순서 규칙대로만 씀
+        fill = ["frey1", "frey2", "tyr2", "tyr1", "skuld1", "thor1", "thor2", "skuld2"]
+        for _ in range(4):
+            self.grab()
+            if not self.my_turn(): return
+            h = [x for x in self.usable() if x[1] in fill]
+            if not h: break
+            h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
+            self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2]))
+        self.finish("P4 남는 칸(낼 스킬 없음)")
 
 
 if __name__ == "__main__":
