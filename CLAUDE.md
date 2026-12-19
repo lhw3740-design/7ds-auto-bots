@@ -1,7 +1,7 @@
 # 7ds-auto-bots — 일곱 개의 대죄 GRAND CROSS 마수전 자동 전투 봇 모음
 
 BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동 진행하는 봇들. **마수전(보스)마다 폴더를 나눠서** 만든다.
-보스별 기믹·공략: @docs/bosses.md · 초월(4층) 상세: `docs/transcend-4f.md`
+보스별 기믹·공략: @docs/bosses.md · 초월(4층) 상세: `docs/transcend-4f.md` · 니드호그 상세: `docs/nidhoggr.md`
 
 ## 저장소 구성
 
@@ -10,6 +10,7 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 | `ratatoskr/` | 라타토스크 1~3층 루프 봇 (C#) — 상세는 `ratatoskr/CLAUDE.md` | 동작함. 3층 성공률 개선 중 |
 | `surt/` | 수르트 & 원초의 불 1층 반복 봇 | **다음 작업** (아직 없음) |
 | `docs/bosses.md` | 모든 보스 기믹·공략 정리 ([사용자 확인] / [웹] 구분) | |
+| `docs/nidhoggr.md` | 니드호그 1~3층 기믹·최신 추천 덱·봇 메모 (2026-12-19 조사) | |
 | `docs/transcend-4f.md` | 흐레스벨그·에이크쉬르니르·스콜과 하티 **초월 4층** 상세 (2026-12-19 조사) | |
 
 앞으로 추가 예정: `hraesvelgr/`(4층), `eikthyrnir/`(4층), `skoll-hati/`(4층), `nidhoggr/`(1~3층 루프), 그리고 아래 `auto-loop/`.
