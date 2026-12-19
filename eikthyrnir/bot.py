@@ -10,6 +10,7 @@ P4: 한 턴에 근력 1 → 체력 1 → 속력 1, 남은 행동은 카드 옮�
     근→체→속 3사이클 뒤 근력 면역 풀림 → 4번째 사이클 시작에 프레이 필살기(절명).
 """
 import os, sys, time
+import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from pybattle.core import Bot
 
@@ -143,65 +144,68 @@ class Eik(Bot):
         if self.my_turn() and not self.play_name(["skuld2"], "P3 남은 칸 스쿨드 자세"):
             self.finish("P3 남은 칸")
 
+    def need_attr(self):
+        """보스 HP바 위 아이콘 줄: 속성 방패(빨·초·파·노·보라) 바로 오른쪽 '속성+칼' 아이콘 = 다음에 써야 할 속성(사용자 12-19 저녁).
+        보라 방패를 찾고 그 오른쪽 한 칸(반 해상도 20~29px)의 공 색으로 판단. 못 찾으면 None(4페이즈 첫 턴엔 아이콘 없음)"""
+        a = self.scr[::2, ::2].astype(int)
+        R, G, B = a[..., 0], a[..., 1], a[..., 2]
+        pur = ((R > 110) & (B > 170) & (G < 90))[20:44, 90:360]
+        ys, xs = np.nonzero(pur)
+        if len(xs) < 6: return None
+        x0 = xs.min(); sel = (xs >= x0) & (xs <= x0 + 8)
+        px = int(np.median(xs[sel])) + 90; py = int(np.median(ys[sel])) + 20
+        for dx in range(20, 30):
+            r, g, b = a[py - 3:py + 4, px + dx - 3:px + dx + 4].reshape(-1, 3).mean(0)
+            if r > 150 and g < 110 and b < 110: return "str"
+            if g > 120 and r < 110 and b < 110: return "hp"
+            if b > 150 and r < 110: return "spd"
+        return None
+
     def p4(self):
-        cyc = self.mem.get("cycle", 0); done = 0
-        # 완성 사이클 3번 뒤, 또는 4페이즈 6턴째부터(사이클이 계속 안 채워져도 필살기를 썩히지 않게) 프레이 필살기
-        late = cyc >= 3 or self.mem.get("pt4", 0) >= 6
-        seq = [("str", ["ult_frey"] if late else []), ("hp", []), ("spd", [])]
-        for a, first in seq:
+        """사용자 12-19 저녁: 신호등은 턴을 넘어 이어짐(1턴 근·체·속·근 → 2턴 체·속·근·체). 보스 HP바 위 '속성+칼' 아이콘이
+        다음에 쓸 속성. 스킬은 최대한 넘기지 않음. 3사이클(4페이즈 4번째 턴)부터 근력 차례에 프레이 필살기."""
+        CYC = ["str", "hp", "spd"]
+        cyc = self.mem.get("cycle", 0)
+        late = cyc >= 3
+        self.grab()
+        seen = self.need_attr()
+        start = seen or self.mem.get("seq_next", "str")
+        self.log("  P4 다음 속성 %s(아이콘 %s)" % (start, seen))
+        i = CYC.index(start); broken = False
+        for k in range(4):
             self.grab()
-            if not self.my_turn(): return
+            if not self.my_turn(): break
+            a = CYC[i % 3]
             h = [x for x in self.usable() if attr(x[1]) == a]
-            pref = first + {"str": ["frey1", "frey2", "ult_frey"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld", "skuld2"],
-                            "spd": ["thor1", "thor2", "ult_thor"]}[a]
-            # 12-19 실전: 근력 카드가 없을 때 2사이클에 프레이 필살기를 써 버려 4사이클(근력 면역 풀린 뒤) 절명이 없었음
-            # → 3사이클까지는 프레이 필살기를 아예 안 냄(사용자: 4번째 사이클 시작에 프레이 필살기)
-            if a == "str" and not late: pref = [p for p in pref if p != "ult_frey"]
+            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld", "skuld2"],
+                    "spd": ["thor1", "thor2", "ult_thor"]}[a]
             ok = False
             for attempt in range(2):
                 if attempt:
-                    # 한 번 '안 참'이면 손패를 다시 읽어 한 번 더(정렬 중 오탭 대비)
                     time.sleep(0.8); self.grab(); self.bad = set()
-                    if not self.my_turn(): return
+                    if not self.my_turn(): break
                     h = [x for x in self.usable() if attr(x[1]) == a]
                 for nm in pref:
                     m = [x for x in h if x[1] == nm]
                     if m:
-                        ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 사이클 %d %s %s" % (cyc + 1, a, nm)); break
+                        ok = self.play(sorted(m, key=lambda x: -self.rank(x))[0][0], "P4 %s 차례 %s" % (a, nm)); break
                 if ok or not any(x[1] in pref for x in h): break
-            if ok: done += 1
             if not ok:
-                # 사용자: 순서 카드가 없으면 합치기 우선 → 그다음 풀린 속성 → 아무 스킬. 12-19 실전: 프레이가 쓰러지면 근력 카드가
-                # 영영 없어 매 턴 옮기기만 함 → 합치기 한 번 해 보고 다음 속성으로 넘어감
-                # 12-19 저녁 사용자: 4페이즈는 최대한 스킬을 넘기지 말 것 → 합치기로 행동을 쓰지 않고 다음 속성으로(남는 칸은 스킬로 채움)
-                self.log("  P4 %s 카드 없음 → 다음 속성(남는 칸은 스킬로)" % a)
-        # 12-19 실전: 근력이 빠진 사이클도 세서 실제로는 2사이클 뒤에 프레이 필살기를 씀 → 세 장을 다 낸 사이클만 셈
-        # 12-19 저녁 6연패 분석: 이긴 판은 4페이즈 4~6턴에 끝남. '세 장 다 낸 사이클만 세기'로 바꾼 뒤 프레이 필살기가 늦어져
-        # 보스 턴이 늘고 아군이 쓰러짐 → 원래대로 4페이즈 턴마다 1사이클로 셈(4번째 턴 시작에 필살기)
+                self.log("  P4 %s 카드 없음 → 신호등은 여기서 멈춤, 남는 칸은 스킬로" % a); broken = True; break
+            i += 1
+        self.mem["seq_next"] = CYC[i % 3]
         self.mem["cycle"] = cyc + 1
-        self.log("  P4 이번 턴 %d/3장 → 완성 사이클 %d" % (done, self.mem["cycle"]))
-        if False and done < 3:   # 12-19: 패 돌리기는 6연패 구간에 들어간 변경이라 끔(사용자 규칙: 남은 행동은 카드 옮기기)
-            # 12-19 실전: 근력(프레이) 카드가 5턴 내내 안 들어옴 — 옮기기만 하면 새 카드를 거의 못 받음
-            # → 사이클이 이미 깨진 턴엔 남은 칸에 필살기 아닌 카드를 내서 패를 돌림(사용자: 아무 스킬로 패 돌리기)
-            for _ in range(3):
+        if broken:
+            # 남는 칸: 프레이(근력) 우선 스킬(필살기 제외) — 사용자: 스킬을 최대한 넘기지 말 것
+            fill = ["frey1", "frey2", "tyr2", "tyr1", "skuld1", "thor1", "thor2", "skuld2"]
+            for _ in range(4):
                 self.grab()
                 if not self.my_turn(): return
-                h = [x for x in self.usable() if not x[1].startswith("ult") and x[2] != "U" and attr(x[1]) != "str"]
+                h = [x for x in self.usable() if x[1] in fill]
                 if not h: break
-                h.sort(key=lambda x: self.rank(x))
-                self.play(h[0][0], "P4 패 돌리기 %s %s" % (h[0][1], h[0][2]))
-        # 12-19 저녁 사용자: 근력 피해 면역이 풀린 상태에서 프레이 스킬을 썼으면 더 빨리 깼을 것 → 남는 칸은 옮기기 대신 스킬.
-        # 프레이(근력) 단일기 우선 → 티르·스쿨드 공격 → 토르 → 스쿨드 자세. 필살기는 위 순서 규칙대로만 씀
-        fill = ["frey1", "frey2", "tyr2", "tyr1", "skuld1", "thor1", "thor2", "skuld2"]
-        for _ in range(4):
-            self.grab()
-            if not self.my_turn(): return
-            h = [x for x in self.usable() if x[1] in fill]
-            if not h: break
-            h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
-            self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2]))
+                h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
+                self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2]))
         self.finish("P4 남는 칸(낼 스킬 없음)")
-
 
 if __name__ == "__main__":
     Eik(HERE).main(sys.argv)
