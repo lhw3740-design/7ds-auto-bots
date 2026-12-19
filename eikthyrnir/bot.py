@@ -193,8 +193,10 @@ class Eik(Bot):
             if not self.my_turn(): break
             a = CYC[i % 3]
             h = [x for x in self.usable() if attr(x[1]) == a]
-            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld", "skuld2"],
+            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
                     "spd": ["thor1", "thor2", "ult_thor"]}[a]
+            # 12-19 21시: 체력 차례에 스쿨드 자세(공격 아님)를 냈더니 다음 턴 아이콘이 이어지지 않고 같은 속성(속력)으로 돌아감
+            # → 신호등엔 공격 스킬만
             ok = False
             for attempt in range(2):
                 if attempt:
@@ -213,7 +215,7 @@ class Eik(Bot):
         self.mem["cycle"] = cyc + 1
         if broken:
             # 남는 칸: 프레이(근력) 우선 스킬(필살기 제외) — 사용자: 스킬을 최대한 넘기지 말 것
-            fill = ["frey1", "frey2", "tyr2", "tyr1", "skuld1", "thor1", "thor2", "skuld2"]
+            fill = ["frey1", "frey2", "tyr2", "tyr1", "skuld1", "thor1", "thor2"]
             for _ in range(4):
                 self.grab()
                 if not self.my_turn(): return
