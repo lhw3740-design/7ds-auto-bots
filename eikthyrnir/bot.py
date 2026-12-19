@@ -170,8 +170,11 @@ class Eik(Bot):
         ys, xs = np.nonzero(pur)
         if len(xs) < 6: return None
         px = int(xs.min()) + 90
-        red = ((R > 170) & (G < 120) & (B < 120))[20:44, 90:px - 4]
-        return int(red.sum()) >= 8
+        # 12-19 21시: 20~44줄이면 실제 화면(슬라이스 축소)에서 바로 아래 빨간 HP바 가장자리가 섞여 면역이 계속 '있음'
+        # (같은 턴 jpg에선 풀림) → 아이콘 줄만(22~40), 공 모양 덩어리(가로 4px 이상)로
+        red = ((R > 170) & (G < 120) & (B < 120))[22:40, 90:px - 4]
+        cols = np.nonzero(red.sum(0) >= 2)[0]
+        return len(cols) >= 4 and int(red.sum()) >= 10
 
     def p4(self):
         """사용자 12-19 저녁: 신호등은 턴을 넘어 이어짐(1턴 근·체·속·근 → 2턴 체·속·근·체). 보스 HP바 위 '속성+칼' 아이콘이
@@ -183,6 +186,7 @@ class Eik(Bot):
         # 사용자 12-19 저녁: 근력 면역(빨간 방패)이 사라지면 바로 프레이 필살기(보통 근·체·속 3사이클 뒤 4번째 근력 카드).
         # 아이콘을 못 읽으면 예전처럼 4페이즈 4번째 턴부터
         late = (imm is False) or (imm is None and cyc >= 3)
+        if imm and cyc >= 2: self.snap("p4_imm_check")     # 면역 판정 확인용 원본 화면(12-19)
         self.log("  P4 근력 면역 %s → 프레이 필살기 %s" % ({True: "있음", False: "풀림", None: "모름"}[imm], "허용" if late else "아낌"))
         seen = self.need_attr()
         start = seen or self.mem.get("seq_next", "str")
