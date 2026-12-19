@@ -115,7 +115,8 @@ class Eik(Bot):
                 st = [x for x in h if x[1] == "skuld2"]
                 if st:
                     self.play(st[0][0], "P2 스쿨드 자세(한 턴 1장)"); used_stance = True; continue
-            h = [x for x in h if x[1] != "skuld2" and not x[1].startswith("ult")] or [x for x in h if x[1] != "skuld2"]
+            # 12-19 실전: 2페이즈에 프레이 필살기를 써 버려 4페이즈 절명이 없었음 → 프레이 필살기는 제외
+            h = [x for x in h if x[1] != "skuld2" and not x[1].startswith("ult")] or [x for x in h if x[1] not in ("skuld2", "ult_frey")]
             if not h: break
             h.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99, -self.rank(x)))
             self.play(h[0][0], "P2 %s %s %s" % (a, h[0][1], h[0][2]))
@@ -170,6 +171,16 @@ class Eik(Bot):
         # 12-19 실전: 근력이 빠진 사이클도 세서 실제로는 2사이클 뒤에 프레이 필살기를 씀 → 세 장을 다 낸 사이클만 셈
         self.mem["cycle"] = cyc + (1 if done == 3 else 0)
         self.log("  P4 이번 턴 %d/3장 → 완성 사이클 %d" % (done, self.mem["cycle"]))
+        if done < 3:
+            # 12-19 실전: 근력(프레이) 카드가 5턴 내내 안 들어옴 — 옮기기만 하면 새 카드를 거의 못 받음
+            # → 사이클이 이미 깨진 턴엔 남은 칸에 필살기 아닌 카드를 내서 패를 돌림(사용자: 아무 스킬로 패 돌리기)
+            for _ in range(3):
+                self.grab()
+                if not self.my_turn(): return
+                h = [x for x in self.usable() if not x[1].startswith("ult") and x[2] != "U" and attr(x[1]) != "str"]
+                if not h: break
+                h.sort(key=lambda x: self.rank(x))
+                self.play(h[0][0], "P4 패 돌리기 %s %s" % (h[0][1], h[0][2]))
         self.finish("P4 4번째 행동")
 
 
