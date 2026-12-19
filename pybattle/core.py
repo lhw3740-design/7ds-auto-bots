@@ -210,6 +210,10 @@ class Bot:
     def slots(self, scr=None):
         """사용 칸 상태: 'e'(빈 칸) / 'c'(카드 놓임 또는 칸 아님). 4칸 배치가 'c…ce…e' 꼴이 아니면 3칸 배치로 다시 읽음"""
         scr = self.scr if scr is None else scr
+        lay = self.mem.get("layout")     # 턴 못 찾음 뒤 다시 시도로 정한 배치가 있으면 그것부터
+        if lay in (2, 3):
+            p = self._slot_read(scr, self.SLOT_X2 if lay == 2 else self.SLOT_X3)
+            if self._valid(p) and "e" in p: return p
         if self.mem.get("one"):
             p1 = self._slot_read(scr, self.SLOT_X1)
             if p1 == "e": return p1
@@ -476,6 +480,15 @@ class Bot:
             if r == "timeout":
                 self.snap("turn_timeout"); self.log("  턴을 못 찾음(90초)")
                 self.grab()
+                # 12-19 흐레스: 둘이 쓰러진 턴 첫 장을 놓은 뒤라 'ee'를 못 봐서 2칸 배치를 모름('ce') → 3·2칸 배치로도 다시 시도
+                retried = False
+                tried = self.mem.setdefault("tried_layouts", [])
+                for n, xs in ((2, self.SLOT_X2), (3, self.SLOT_X3)):
+                    p = self._slot_read(self.scr, xs)
+                    if n not in tried and self.phase() > 0 and self._valid(p) and "e" in p:
+                        self.log("  사용 칸 %d개로 보고 다시 시도(%s)" % (n, p)); tried.append(n); self.mem["layout"] = n
+                        retried = True; break
+                if retried: continue
                 if not self.mem.get("one") and self.phase() > 0 and self._slot_read(self.scr, self.SLOT_X1) == "e":
                     # 12-19 에이크: 셋이 쓰러져 칸이 1개(가운데)만 남음 → 1칸 배치로 다시 시도
                     self.log("  사용 칸 1개로 보고 다시 시도"); self.mem["one"] = True; continue
