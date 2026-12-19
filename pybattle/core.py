@@ -314,9 +314,15 @@ class Bot:
         """카드 한 장 사용. 사용 칸이 하나 더 차면 True (안 차면 그 칸은 이번 턴에 다시 안 누름)"""
         before = self.slots().count("c")
         self.tap(HAND_X[pos], HAND_TAP_Y, why)
-        time.sleep(1.0)
-        self.grab()
-        ok = self.slots().count("c") > before or not self.my_turn()
+        # 12-19 흐레스: 1초 뒤 한 번만 보면 연출(페이즈 시작 등) 때문에 칸이 늦게 차서 멀쩡한 2성 카드를 '안 참'으로 제외함
+        # → 2.6초까지 여러 번 확인
+        t0 = time.time(); ok = False
+        time.sleep(0.8)
+        while True:
+            self.grab()
+            ok = self.slots().count("c") > before or not self.my_turn()
+            if ok or time.time() - t0 > 2.6: break
+            time.sleep(0.4)
         if not ok:
             self.bad.add(pos); self.log("    (칸이 안 참 — 칸 %d 이번 턴 제외)" % pos)
         return ok
