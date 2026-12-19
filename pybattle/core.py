@@ -333,14 +333,14 @@ class Bot:
             self.bad.add(pos); self.log("    (칸이 안 참 — 칸 %d 이번 턴 제외)" % pos)
         return ok
 
-    def move(self, why="", merge_only=False):
+    def move(self, why="", merge_only=False, max_rank=2):
         """카드 옮기기(행동 1회 소모, 사용 칸에 옮김 표시가 들어감). 같은 카드·같은 등급이 떨어져 있으면 옆으로 붙여 합침,
         없으면 맨 왼쪽 카드를 오른쪽 옆 칸으로. 12-19 녹화: 손패 카드를 옆 칸으로 끌면(855→749) 칸에 옮김 아이콘."""
         h = [x for x in self.hand() if x[2] not in ("U", "u", 0)]
         pair = None
         for a in range(len(h)):
             for b in range(a + 2, len(h)):
-                if h[a][1] == h[b][1] and h[a][2] == h[b][2] and h[a][1] != "?" and h[a][2] < 3:
+                if h[a][1] == h[b][1] and h[a][2] == h[b][2] and h[a][1] != "?" and h[a][2] <= max_rank:
                     pair = (h[b][0], h[a][0] + 1); break
             if pair: break
         if not pair and merge_only: return False
@@ -357,7 +357,7 @@ class Bot:
 
     def wait_turn(self, timeout=90):
         """내 턴(빈 사용 칸)이 될 때까지. 전투가 끝나면(승리·패배·목록) 그 이름을 돌려준다."""
-        t0 = time.time(); stable = None
+        t0 = time.time(); stable = None; mt0 = None
         while time.time() - t0 < timeout:
             self.check_stop(); self.grab()
             r = self.result_screen()
@@ -375,8 +375,12 @@ class Bot:
                 # 12-19 흐레스: 카드 뽑는 연출 중('?0' 5장) 내 턴으로 봐서 엉뚱한 칸을 누름
                 # → 아는 카드 4장 이상이면 2번 같을 때, 아니면(전부 봉인 등) 6번(약 5초) 같을 때 턴으로
                 if same >= (1 if known >= 4 else 5): self._same = 0; return "turn"
+                # 12-19 흐레스 2페이즈: 전부 봉인돼 반짝이는 손패는 카드 수까지 흔들려 '같음'이 안 나옴 → 90초 포기.
+                # 빈 칸이 있는 내 턴 화면이 15초 넘게 계속되면 턴으로 봄
+                if mt0 is None: mt0 = time.time()
+                elif time.time() - mt0 > 15: self._same = 0; self.log("  (손패가 계속 흔들림 — 15초째 내 턴 화면이라 턴으로 봄)"); return "turn"
                 stable = key; time.sleep(0.8); continue
-            stable = None
+            stable = None; mt0 = None
             if self.has_any(["skip"]): self.tap(540, 1850, "SKIP")
             self.check_ar()
             time.sleep(1.0)

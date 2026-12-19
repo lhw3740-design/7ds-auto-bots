@@ -65,7 +65,8 @@ class Hraes(Bot):
             if not self.my_turn(): return
             h = self.usable(self.hand())
             if not h: self.log("  낼 카드 없음"); return
-            twos = [x for x in h if x[2] in (2, 3)]
+            # 12-19 실전 패배(2성 2장 + 3성 1장 → 봉인돼 짐)에서 추측: 기믹이 "랭크2 카드 3장"이라 3성은 안 침 → 2성만 셈(사용자 확인 전)
+            twos = [x for x in h if x[2] == 2]
             keep = 3 if len(twos) >= 3 else len(twos)
             # 2성 카드 중 센 것 3장은 남김(DMG 순서 앞쪽이 셈)
             twos.sort(key=lambda x: DMG.index(x[1]) if x[1] in DMG else 99)
@@ -76,7 +77,8 @@ class Hraes(Bot):
             order = WEAK if not enough else ["valk1", "valk2", "merlin2", "tyr1", "tyr2", "merlin1", "thor1", "thor2"]
             cand.sort(key=lambda x: (order.index(x[1]) if x[1] in order else len(order), x[2] if x[2] != "U" else 4))
             self.log("  P1 2성 이상 %d장(남김 %s)" % (len(twos), sorted(kept)))
-            if not enough and self.move("P1 2성 만들기(같은 1성 카드 합치기)", merge_only=True): continue
+            # 1성끼리만 합침(2성끼리 합치면 3성이 돼 가호용 2성이 줄어듦)
+            if not enough and self.move("P1 2성 만들기(같은 1성 카드 합치기)", merge_only=True, max_rank=1): continue
             p = cand[0]
             self.play(p[0], "%s %s" % (p[1], p[2]))
 
@@ -87,7 +89,8 @@ class Hraes(Bot):
             self.grab()
             if not self.my_turn(): return
             h = self.usable(self.hand())
-            twos = [x for x in h if x[2] == 2] or [x for x in h if x[2] == 3]
+            twos = [x for x in h if x[2] == 2]
+            if used < 3 and not twos and self.move("P2 2성 만들기(1성 합치기)", merge_only=True, max_rank=1): continue
             if used < 3 and twos:
                 twos.sort(key=lambda x: DMG.index(x[1]) if x[1] in DMG else 99)
                 p = twos[0]
