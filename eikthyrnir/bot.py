@@ -230,6 +230,7 @@ class Eik(Bot):
         self.mem["seq_next"] = CYC[i % 3]
         self.mem["cycle"] = cyc + 1
         if not broken:
+            self.mem["stuck"] = 0
             self.mem["full"] = self.mem.get("full", 0) + 1
             # 사용자 12-20(흔한 공략): 근체속 ×3사이클이 끝나면 근력 면역이 풀리니 3사이클을 끝낸 그 턴 4번째 칸에 바로 프레이 필살기
             if self.mem["full"] >= 3:
@@ -245,6 +246,11 @@ class Eik(Bot):
             # 풀리며 30만 회복 + 리프레시 때 풀린 수만큼 능력치 증가(웹 공략) → 순서 밖 공격은 오히려 보스를 키움.
             # 남는 칸 = 스쿨드 자세(피해 감소)·티르(버프 해제)만, 나머지는 옮기기(사용자 원래 규칙)
             fill = ["skuld2", "tyr2", "tyr1"]
+            # 12-20 12:14 패배: 토르가 쓰러져 속력 차례에서 4턴 내내 옮기기만 함 — 근력 면역이 풀리고 프레이 필살기·카드가 손에 있었는데도.
+            # 사용자 규칙: 합칠 게 없으면 '풀린 속성' 스킬 → 그래도 안 되면 아무 스킬로 패 돌리기.
+            if late: fill = ["ult_frey", "frey1", "frey2"] + fill          # 근력 면역 풀림 → 프레이 공격이 통함
+            stuck = self.mem.get("stuck", 0) + 1; self.mem["stuck"] = stuck
+            if stuck >= 2 and not st: fill += ["frey1", "frey2", "skuld1", "thor1", "thor2"]   # 2턴 연속 막힘 → 아무 공격으로 패 돌리기
             if st: self.log("  P4 보스 반격 자세 → 남는 칸에 추가 공격 안 함")
             for _ in range(4):
                 self.grab()
