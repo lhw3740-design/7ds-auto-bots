@@ -197,7 +197,8 @@ class Eik(Bot):
             if not self.my_turn(): break
             a = CYC[i % 3]
             h = [x for x in self.usable() if attr(x[1]) == a]
-            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
+            # 사용자 12-20: 근력 카드가 프레이 필살기뿐이면 면역이 있어도 필살기를 써서 순서를 지킴(순서 지키기가 우선)
+            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2", "ult_frey"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
                     "spd": ["thor1", "thor2", "ult_thor"]}[a]
             # 12-19 21시: 체력 차례에 스쿨드 자세(공격 아님)를 냈더니 다음 턴 아이콘이 이어지지 않고 같은 속성(속력)으로 돌아감
             # → 신호등엔 공격 스킬만
