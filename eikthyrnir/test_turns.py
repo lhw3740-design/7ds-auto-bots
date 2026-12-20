@@ -1,0 +1,63 @@
+"""실기/ADB 없이 턴 중복 및 신호등 사이클 계수를 검증한다."""
+import unittest
+from unittest.mock import Mock
+from bot import Eik
+
+
+class TurnTests(unittest.TestCase):
+    def bot(self):
+        bot = Eik.__new__(Eik)
+        bot.mem = {"pt4": 2, "full": 2}
+        for name in ("log", "grab", "snap", "finish", "fill_rest"):
+            setattr(bot, name, Mock())
+        return bot
+
+    def test_partial_slots_do_not_restart_phase_strategy(self):
+        bot = self.bot()
+        bot.slots = Mock(return_value="ccce")
+        bot.p4 = Mock()
+        bot.turn(4)
+        self.assertEqual(bot.mem, {"pt4": 2, "full": 2})
+        bot.p4.assert_not_called()
+        bot.fill_rest.assert_called_once()
+
+    def test_transition_without_three_cards_does_not_complete_cycle(self):
+        bot = self.bot()
+        bot.str_immune = Mock(return_value=True)
+        bot.need_attr = Mock(return_value="str")
+        bot.my_turn = Mock(return_value=False)
+        bot.play_name = Mock()
+        bot.p4()
+        self.assertEqual(bot.mem["full"], 2)
+        bot.play_name.assert_not_called()
+
+    def test_three_successful_cards_complete_cycle(self):
+        bot = self.bot()
+        bot.str_immune = Mock(return_value=True)
+        bot.need_attr = Mock(return_value="str")
+        bot.my_turn = Mock(return_value=True)
+        bot.usable = Mock(return_value=[(0, "frey1", 1), (1, "tyr1", 1), (2, "thor1", 1)])
+        bot.play = Mock(return_value=True)
+        bot.play_name = Mock(return_value=True)
+        bot.p4()
+        self.assertEqual(bot.mem["full"], 3)
+        self.assertEqual(bot.play.call_count, 3)
+        bot.play_name.assert_called_once()
+
+    def test_broken_sequence_does_not_attack_counter_stance(self):
+        bot = self.bot()
+        bot.mem["stuck"] = 2
+        bot.str_immune = Mock(return_value=False)
+        bot.need_attr = Mock(return_value="spd")
+        bot.my_turn = Mock(return_value=True)
+        bot.boss_stance = Mock(return_value=True)
+        bot.usable = Mock(return_value=[(0, "ult_frey", "U"), (1, "frey2", 3), (2, "tyr1", 1)])
+        bot.play = Mock()
+        bot.p4()
+        bot.play.assert_not_called()
+        bot.finish.assert_not_called()
+        bot.fill_rest.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

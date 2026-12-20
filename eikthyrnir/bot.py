@@ -66,6 +66,12 @@ class Eik(Bot):
                 self.play(h[0][0], "%s(옮기기 실패) %s" % (why, h[0][1]))
 
     def turn(self, ph):
+        # 마지막 칸 입력 지연으로 같은 턴이 다시 반환될 수 있다(12-20 16:28 ccce).
+        # 페이즈 턴/신호등 사이클을 다시 세지 않고 남은 행동만 처리한다.
+        if "c" in self.slots():
+            self.log("  이미 낸 칸이 있음 → 같은 턴 남은 칸만 처리")
+            self.fill_rest()
+            return
         key = "pt%d" % ph
         self.mem[key] = self.mem.get(key, 0) + 1
         n = self.mem[key]
@@ -197,7 +203,7 @@ class Eik(Bot):
         seen = self.need_attr()
         start = seen or self.mem.get("seq_next", "str")
         self.log("  P4 다음 속성 %s(아이콘 %s)" % (start, seen))
-        i = CYC.index(start); broken = False
+        i = CYC.index(start); broken = False; played = 0
         # 12-20 정오: 한 턴에 4장(근·체·속·근)을 내면 근력(프레이) 카드가 모자라 다음 턴들이 막히고, 프레이 필살기도 4번째 칸에 써 버림
         # → 한 턴에 3장(근·체·속)만 순서대로 + 4번째는 옮기기(7/8승 하던 방식). 3장씩이면 다음 턴도 같은 속성부터라 순서가 이어짐.
         #   중간에 끊기면 다음 턴 아이콘이 이어갈 속성을 알려 줌
@@ -227,9 +233,10 @@ class Eik(Bot):
             if not ok:
                 self.log("  P4 %s 카드 없음 → 신호등은 여기서 멈춤, 남는 칸은 스킬로" % a); broken = True; break
             i += 1
+            played += 1
         self.mem["seq_next"] = CYC[i % 3]
         self.mem["cycle"] = cyc + 1
-        if not broken:
+        if not broken and played == 3:
             self.mem["stuck"] = 0
             self.mem["full"] = self.mem.get("full", 0) + 1
             # 사용자 12-20(흔한 공략): 근체속 ×3사이클이 끝나면 근력 면역이 풀리니 3사이클을 끝낸 그 턴 4번째 칸에 바로 프레이 필살기
@@ -251,7 +258,9 @@ class Eik(Bot):
             if late: fill = ["ult_frey", "frey1", "frey2"] + fill          # 근력 면역 풀림 → 프레이 공격이 통함
             stuck = self.mem.get("stuck", 0) + 1; self.mem["stuck"] = stuck
             if stuck >= 2 and not st: fill += ["frey1", "frey2", "skuld1", "thor1", "thor2"]   # 2턴 연속 막힘 → 아무 공격으로 패 돌리기
-            if st: self.log("  P4 보스 반격 자세 → 남는 칸에 추가 공격 안 함")
+            if st:
+                self.log("  P4 보스 반격 자세 → 남는 칸에 추가 공격 안 함")
+                fill = ["skuld2"]
             for _ in range(4):
                 self.grab()
                 if not self.my_turn(): return
@@ -259,7 +268,9 @@ class Eik(Bot):
                 if not h: break
                 h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
                 self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2]))
-        self.finish("P4 남는 칸(낼 스킬 없음)")
+        # 순서 밖 공격은 회복/반격을 유발할 수 있다. 이동 실패 시에도
+        # finish()의 임의 공격 대체를 쓰지 않고 공통 이동/칸 닫기로 끝낸다.
+        self.fill_rest()
 
 if __name__ == "__main__":
     Eik(HERE).main(sys.argv)
