@@ -199,7 +199,7 @@ class Eik(Bot):
         # 아이콘을 못 읽으면 예전처럼 4페이즈 4번째 턴부터
         late = (imm is False) or (imm is None and cyc >= 3)
         if imm and cyc >= 2: self.snap("p4_imm_check")     # 면역 판정 확인용 원본 화면(12-19)
-        self.log("  P4 근력 면역 %s → 프레이 필살기 %s" % ({True: "있음", False: "풀림", None: "모름"}[imm], "허용" if late else "아낌"))
+        self.log("  P4 근력 면역 %s → 프레이 필살기 %s" % ({True: "있음", False: "풀림", None: "모름"}[imm], "우선" if late else "일반기 우선 후 필요시 사용"))
         seen = self.need_attr()
         start = seen or self.mem.get("seq_next", "str")
         self.log("  P4 다음 속성 %s(아이콘 %s)" % (start, seen))
@@ -213,9 +213,9 @@ class Eik(Bot):
             a = CYC[i % 3]
             h = [x for x in self.usable() if attr(x[1]) == a]
             # 사용자 12-20: 근력 카드가 프레이 필살기뿐이면 면역이 있어도 필살기를 써서 순서를 지킴(순서 지키기가 우선)
-            # 프레이 필살기는 근력 면역이 풀린 뒤에만(절명) — 순서 지키려고 먼저 써 버리면 정작 면역이 풀렸을 때 없음(12-20 정오 패배).
+            # 일반 근력 카드가 있으면 면역 중에는 그 카드를 먼저 쓴다.
             # 다른 캐릭터 필살기는 순서 지키는 데 씀(사용자 12-20)
-            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
+            pref = {"str": (["ult_frey", "frey1", "frey2"] if late else ["frey1", "frey2", "ult_frey"]), "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
                     "spd": ["thor1", "thor2", "ult_thor"]}[a]
             # 12-19 21시: 체력 차례에 스쿨드 자세(공격 아님)를 냈더니 다음 턴 아이콘이 이어지지 않고 같은 속성(속력)으로 돌아감
             # → 신호등엔 공격 스킬만
@@ -240,7 +240,7 @@ class Eik(Bot):
             self.mem["stuck"] = 0
             self.mem["full"] = self.mem.get("full", 0) + 1
             # 사용자 12-20(흔한 공략): 근체속 ×3사이클이 끝나면 근력 면역이 풀리니 3사이클을 끝낸 그 턴 4번째 칸에 바로 프레이 필살기
-            if self.mem["full"] >= 3:
+            if self.mem["full"] >= 3 and self.mem["seq_next"] == "str":
                 self.grab()
                 if self.my_turn() and self.play_name(["ult_frey"], "P4 %d사이클 완료 → 4번째 칸 프레이 필살기(절명)" % self.mem["full"]):
                     pass

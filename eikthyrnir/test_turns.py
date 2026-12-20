@@ -44,6 +44,32 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(bot.play.call_count, 3)
         bot.play_name.assert_called_once()
 
+    def test_only_strength_ultimate_keeps_sequence(self):
+        bot = self.bot()
+        bot.mem["full"] = 0
+        bot.str_immune = Mock(return_value=True)
+        bot.need_attr = Mock(return_value="str")
+        bot.my_turn = Mock(return_value=True)
+        bot.usable = Mock(return_value=[(0, "ult_frey", "U"), (1, "tyr1", 1), (2, "thor1", 1)])
+        bot.play = Mock(return_value=True)
+        bot.p4()
+        self.assertEqual([c.args[0] for c in bot.play.call_args_list], [0, 1, 2])
+
+    def test_rotated_cycle_preserves_ultimate_and_prefers_normal(self):
+        for start in ("hp", "spd"):
+            bot = self.bot()
+            bot.str_immune = Mock(return_value=True)
+            bot.need_attr = Mock(return_value=start)
+            bot.my_turn = Mock(return_value=True)
+            bot.usable = Mock(return_value=[(0, "ult_frey", "U"), (1, "tyr1", 1),
+                                            (2, "thor1", 1), (3, "frey1", 1)])
+            bot.play = Mock(return_value=True)
+            bot.play_name = Mock()
+            bot.p4()
+            self.assertEqual(bot.mem["seq_next"], start)
+            self.assertCountEqual([c.args[0] for c in bot.play.call_args_list], [1, 2, 3])
+            bot.play_name.assert_not_called()
+
     def test_broken_sequence_does_not_attack_counter_stance(self):
         bot = self.bot()
         bot.mem["stuck"] = 2
