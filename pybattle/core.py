@@ -521,8 +521,15 @@ class Bot:
             time.sleep(2)
         return "stuck"
 
+    def initial_streak(self):
+        return 0
+
     def run(self, n):
-        wins = losses = streak = 0
+        wins = losses = 0
+        streak = self.initial_streak()
+        if streak >= 3:
+            self.log("이전 기록 3연패 → 입장 중지")
+            return wins, losses
         self.log("==== %s 봇 시작: %d회 ====" % (self.NAME, n))
         try:
             for k in range(1, n + 1):

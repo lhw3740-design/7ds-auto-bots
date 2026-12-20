@@ -12,6 +12,24 @@ class TurnTests(unittest.TestCase):
             setattr(bot, name, Mock())
         return bot
 
+    def test_batch_loss_limit(self):
+        import tempfile
+        from pathlib import Path
+        bot = self.bot()
+        bot.enter = Mock(return_value=True)
+        bot.after = Mock(return_value=True)
+        bot.record = Mock()
+        bot.battle = Mock(return_value="lose")
+        with tempfile.TemporaryDirectory() as bot.here:
+            path = Path(bot.here) / "results.json"
+            self.assertEqual(bot.initial_streak(), 0)
+            path.write_text('[{"r":"win"},{"r":"lose"},{"r":"lose"}]')
+            self.assertEqual(bot.run(3), (0, 1))
+            bot.battle.assert_called_once()
+            path.write_text('[{"r":"lose"},{"r":"lose"},{"r":"lose"}]')
+            self.assertEqual(bot.run(3), (0, 0))
+            bot.battle.assert_called_once()
+
     def test_partial_slots_do_not_restart_phase_strategy(self):
         bot = self.bot()
         bot.slots = Mock(return_value="ccce")

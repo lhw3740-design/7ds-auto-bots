@@ -9,7 +9,7 @@ P4: 한 턴에 근력 1 → 체력 1 → 속력 1, 남은 행동은 카드 옮�
     체력 차례엔 티르 우선(개성: 적 1명일 때 스킬 사용 시 적 버프 해제 — 보스 회복 버프 대응).
     근→체→속 3사이클 뒤 근력 면역 풀림 → 4번째 사이클 시작에 프레이 필살기(절명).
 """
-import os, sys, time
+import json, os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from pybattle.core import Bot
@@ -33,6 +33,18 @@ def attr(name):
 
 
 class Eik(Bot):
+    def initial_streak(self):
+        # 묶음 경계에서도 연속 실패 제한을 유지한다.
+        try:
+            with open(os.path.join(self.here, "results.json"), encoding="utf-8") as f:
+                recent = json.load(f)[-3:]
+        except FileNotFoundError:
+            return 0
+        for count, result in enumerate(reversed(recent)):
+            if result["r"] == "win":
+                return count
+        return len(recent)
+
     NAME = "에이크쉬르니르"
     LOOSE = {"need_move": 0.6, "phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "phase4": 0.7, "sleep": 0.6, "victory": 0.6}
     LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "phase4": 45, "victory": 60}
