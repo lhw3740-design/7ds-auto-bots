@@ -161,6 +161,12 @@ class Eik(Bot):
             if b > 150 and r < 110: return "spd"
         return None
 
+    def boss_stance(self):
+        """보스 반격 자세(주황 사각 + 꺾인 화살표, 디펜시브 혼: 맞으면 1500% 반격). 12-20 실전 jpg: 자세 턴 주황 68~201, 평소 0~33"""
+        a = self.scr[20:100:2, 180:760:2].astype(int)
+        R, G, B = a[..., 0], a[..., 1], a[..., 2]
+        return int(((R > 200) & (G > 120) & (G < 190) & (B < 70)).sum()) > 55
+
     def str_immune(self):
         """근력 피해 면역(빨간 공 + 방패 아이콘)이 아직 있나. 보라 방패 왼쪽에 빨간 공이 있으면 True, 없으면 False,
         아이콘 줄을 못 찾으면 None. (12-19 실전 화면: 3사이클 뒤 빨간 방패가 사라지고 빨강+칼만 남음)"""
@@ -219,8 +225,12 @@ class Eik(Bot):
         self.mem["seq_next"] = CYC[i % 3]
         self.mem["cycle"] = cyc + 1
         if broken:
-            # 남는 칸: 프레이(근력) 우선 스킬(필살기 제외) — 사용자: 스킬을 최대한 넘기지 말 것
-            fill = ["frey1", "frey2", "tyr2", "tyr1", "skuld1", "thor1", "thor2"]
+            # 12-20 실전 분석: 진 판은 4페이즈 4~5턴째 보스가 버프(공격·방어·회복, 파란 아이콘)·반격 자세를 건 뒤 아군 2명이 한꺼번에 쓰러짐.
+            # 남는 칸(순서는 이미 깨짐): ① 스쿨드 자세(아군 받는 피해 -35%, 한 번에 최대 HP 50% 상한) ② 티르(적 버프 해제)
+            # ③ 보스가 반격 자세가 아니면 다른 공격. 반격 자세면 추가 공격 안 함(맞을 때마다 1500% 반격) → 옮기기
+            st = self.boss_stance()
+            fill = ["skuld2", "tyr2", "tyr1"] + ([] if st else ["frey1", "frey2", "skuld1", "thor1", "thor2"])
+            if st: self.log("  P4 보스 반격 자세 → 남는 칸에 추가 공격 안 함")
             for _ in range(4):
                 self.grab()
                 if not self.my_turn(): return
