@@ -229,6 +229,13 @@ class Eik(Bot):
             i += 1
         self.mem["seq_next"] = CYC[i % 3]
         self.mem["cycle"] = cyc + 1
+        if not broken:
+            self.mem["full"] = self.mem.get("full", 0) + 1
+            # 사용자 12-20(흔한 공략): 근체속 ×3사이클이 끝나면 근력 면역이 풀리니 3사이클을 끝낸 그 턴 4번째 칸에 바로 프레이 필살기
+            if self.mem["full"] >= 3:
+                self.grab()
+                if self.my_turn() and self.play_name(["ult_frey"], "P4 %d사이클 완료 → 4번째 칸 프레이 필살기(절명)" % self.mem["full"]):
+                    pass
         if broken:
             # 12-20 실전 분석: 진 판은 4페이즈 4~5턴째 보스가 버프(공격·방어·회복, 파란 아이콘)·반격 자세를 건 뒤 아군 2명이 한꺼번에 쓰러짐.
             # 남는 칸(순서는 이미 깨짐): ① 스쿨드 자세(아군 받는 피해 -35%, 한 번에 최대 HP 50% 상한) ② 티르(적 버프 해제)
