@@ -198,13 +198,18 @@ class Eik(Bot):
         start = seen or self.mem.get("seq_next", "str")
         self.log("  P4 다음 속성 %s(아이콘 %s)" % (start, seen))
         i = CYC.index(start); broken = False
-        for k in range(4):
+        # 12-20 정오: 한 턴에 4장(근·체·속·근)을 내면 근력(프레이) 카드가 모자라 다음 턴들이 막히고, 프레이 필살기도 4번째 칸에 써 버림
+        # → 한 턴에 3장(근·체·속)만 순서대로 + 4번째는 옮기기(7/8승 하던 방식). 3장씩이면 다음 턴도 같은 속성부터라 순서가 이어짐.
+        #   중간에 끊기면 다음 턴 아이콘이 이어갈 속성을 알려 줌
+        for k in range(3):
             self.grab()
             if not self.my_turn(): break
             a = CYC[i % 3]
             h = [x for x in self.usable() if attr(x[1]) == a]
             # 사용자 12-20: 근력 카드가 프레이 필살기뿐이면 면역이 있어도 필살기를 써서 순서를 지킴(순서 지키기가 우선)
-            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2", "ult_frey"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
+            # 프레이 필살기는 근력 면역이 풀린 뒤에만(절명) — 순서 지키려고 먼저 써 버리면 정작 면역이 풀렸을 때 없음(12-20 정오 패배).
+            # 다른 캐릭터 필살기는 순서 지키는 데 씀(사용자 12-20)
+            pref = {"str": (["ult_frey"] if late else []) + ["frey1", "frey2"], "hp": ["tyr2", "tyr1", "skuld1", "ult_tyr", "ult_skuld"],
                     "spd": ["thor1", "thor2", "ult_thor"]}[a]
             # 12-19 21시: 체력 차례에 스쿨드 자세(공격 아님)를 냈더니 다음 턴 아이콘이 이어지지 않고 같은 속성(속력)으로 돌아감
             # → 신호등엔 공격 스킬만
