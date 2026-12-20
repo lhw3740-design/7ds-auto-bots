@@ -10,9 +10,9 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 | `ratatoskr/` | 라타토스크 1~3층 루프 봇 (C#) — 상세는 `ratatoskr/CLAUDE.md` | 동작함. 3층 성공률 개선 중 |
 | `surt/` | 수르트 & 태초의 불꽃 1층 반복 봇 — 상세는 `surt/CLAUDE.md` | 반복 루프·화면 인식·전략·좌표 연결, 오프라인 테스트 통과. **실전 검증 전** |
 | `daily/` | 일일 퀘스트 봇 (Python, 사용자 녹화 루틴 재현) — 상세는 `daily/CLAUDE.md` | 탐색은 실기 확인, 소모·전투 부분은 실전 확인 전 |
-| `skoll-hati/` | 초월의 스콜과 하티(4층) 봇 — 상세는 `skoll-hati/CLAUDE.md` | 사용자 녹화·캐릭터 정보·공략 정리(12-19), 코드 전 |
-| `hraesvelgr/` | 초월의 흐레스벨그(4층) 봇 — 상세는 `hraesvelgr/CLAUDE.md` | 사용자 녹화·캐릭터 정보·공략 정리(12-19), 코드 전 |
-| `eikthyrnir/` | 초월의 에이크쉬르니르(4층) 봇 — 상세는 `eikthyrnir/CLAUDE.md` | 사용자 녹화·캐릭터 정보·공략 정리(12-19), 코드 전 |
+| `skoll-hati/` | 초월의 스콜과 하티(4층) 봇 — 상세는 `skoll-hati/CLAUDE.md` | Python 봇 구현, 실전 개선 중 |
+| `hraesvelgr/` | 초월의 흐레스벨그(4층) 봇 — 상세는 `hraesvelgr/CLAUDE.md` | Python 봇 구현, 실전 개선 중 |
+| `eikthyrnir/` | 초월의 에이크쉬르니르(4층) 봇 — 상세는 `eikthyrnir/CLAUDE.md` | Python 봇 구현, 실전 개선 중 |
 | `docs/bosses.md` | 모든 보스 기믹·공략 정리 ([사용자 확인] / [웹] 구분) | |
 | `docs/nidhoggr.md` | 니드호그 1~3층 기믹·최신 추천 덱·봇 메모 (2026-12-19 조사) | |
 | `docs/transcend-4f.md` | 흐레스벨그·에이크쉬르니르·스콜과 하티 **초월 4층** 상세 (2026-12-19 조사) | |

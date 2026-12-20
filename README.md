@@ -1,28 +1,32 @@
 # 7ds-auto-bots
 
-일곱 개의 대죄 GRAND CROSS 마수전 자동 전투 봇 모음 (BlueStacks + ADB + 이미지 인식, C#).
+일곱 개의 대죄 GRAND CROSS 마수전 자동 전투 봇 모음 (BlueStacks + ADB + 이미지 인식, C#·Python).
 
 - `ratatoskr/` — 라타토스크 1~3층 루프 봇
 - `surt/` — 수르트 & 태초의 불꽃 1층 반복 봇
+- `skoll-hati/` — 초월의 스콜과 하티 4층 봇
+- `hraesvelgr/` — 초월의 흐레스벨그 4층 봇
+- `eikthyrnir/` — 초월의 에이크쉬르니르 4층 봇
+- `pybattle/` — 초월 마수전 Python 봇 공통 코드
 - `docs/bosses.md` — 보스별 기믹·공략 정리
 - 작업 규칙과 로드맵: `CLAUDE.md`
 
 ## 폴더로 바로 가기
 
 ```
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude             # 저장소 루트
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/ratatoskr   # 라타토스크 봇
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/surt        # 수르트 봇
-open /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude           # Finder로 열기
+cd /Users/hyeonwoo/orca/7ds-auto-bots             # 저장소 루트
+cd /Users/hyeonwoo/orca/7ds-auto-bots/ratatoskr   # 라타토스크 봇
+cd /Users/hyeonwoo/orca/7ds-auto-bots/surt        # 수르트 봇
+open /Users/hyeonwoo/orca/7ds-auto-bots           # Finder로 열기
 ```
 
 ## 시작 전 (공통)
 
 - BlueStacks Air: 디스플레이 **세로 1080×1920**, 설정 → 고급 → **Android Debug Bridge 켜기**.
 - `brew install mono android-platform-tools` (한 번만).
-- 명령은 **각 봇 폴더 안에서** 실행한다 (`cd ratatoskr` / `cd surt`).
-- 진행 상황: `tail -f log.txt` (턴마다 인식 결과·행동·이유). 명령 응답은 `out.txt`.
-- 봇은 한 번에 하나만 돌린다(게임 화면이 하나뿐). 다른 봇을 켜기 전에 돌던 봇을 `./stop_bot.sh quit`.
+- 명령은 **각 봇 폴더 안에서** 실행한다 (`cd ratatoskr` / `cd surt`). 초월 마수전은 아래 표처럼 저장소 루트에서도 실행할 수 있다.
+- 진행 상황: `tail -f log.txt` (턴마다 인식 결과·행동·이유). C# 서버의 명령 응답은 `out.txt`, 초월 마수전 Python 봇의 회차별 결과는 `results.json`에 남는다.
+- 봇은 한 번에 하나만 돌린다(게임 화면이 하나뿐). 다른 봇을 켜기 전에 C# 봇은 `./stop_bot.sh quit`, 초월 마수전 Python 봇은 `touch stop`으로 종료하고 로그에서 종료를 확인한다.
 - AUTO는 꺼 두고 시작. 구매·다이아는 쓰지 않고 무료 행동력 물약만 쓴다. 한 층에서 3번 연속 지면 멈춘다(라타토스크는 예외: 계속 재도전).
 
 ---
@@ -30,7 +34,7 @@ open /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude           # Finder로 
 ## 라타토스크 (`ratatoskr/`) — 1~3층 루프
 
 ```
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/ratatoskr
+cd /Users/hyeonwoo/orca/7ds-auto-bots/ratatoskr
 ```
 덱: 오딘·가웨인·요르문간드·티르. 3층 클리어 → 자동 초기화 → 파티 등록 → 다음 회차.
 
@@ -70,7 +74,7 @@ RB_FP=3,2 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono RatBot.exe test fram
 ## 수르트 & 태초의 불꽃 (`surt/`) — 1층 반복
 
 ```
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/surt
+cd /Users/hyeonwoo/orca/7ds-auto-bots/surt
 ```
 덱: 조커·퀸·바이올렛·나시엔스. 시작 화면은 1층 화살표가 있는 층 목록.
 
@@ -96,10 +100,45 @@ DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib mono SurtBot.exe test frames/x.png
 
 ---
 
+## 초월의 마수전 4층 — 스콜과 하티·흐레스벨그·에이크쉬르니르
+
+Python 3와 `numpy`, `Pillow`가 필요하다. 아래 설치는 저장소 루트에서 한 번 실행한다.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install numpy Pillow
+```
+
+각 보스의 4층 입장 화면 또는 진행 중인 전투에서 시작한다. 파티와 기믹은 각 폴더의 `CLAUDE.md`를 확인한다. 아래 명령은 저장소 루트 기준이며 한 번에 한 보스만 실행한다.
+
+| 보스 | 3회 도전 명령 | 상세 |
+|---|---|---|
+| 스콜과 하티 | `python3 skoll-hati/bot.py run 3` | [설정·기믹](skoll-hati/CLAUDE.md) |
+| 흐레스벨그 | `python3 hraesvelgr/bot.py run 3` | [설정·기믹](hraesvelgr/CLAUDE.md) |
+| 에이크쉬르니르 | `python3 eikthyrnir/bot.py run 3` | [설정·기믹](eikthyrnir/CLAUDE.md) |
+
+`3`은 승리·패배·포기를 포함한 최대 도전 횟수다. 횟수를 생략하면 5회이며, 3회 연속 실패나 복구할 수 없는 화면에서 일찍 종료할 수 있다. 세 보스 모두 실전 개선 중이다.
+
+각 보스 폴더에서도 다음처럼 실행할 수 있다.
+
+```sh
+cd eikthyrnir                 # 또는 skoll-hati, hraesvelgr
+python3 bot.py run 3          # 4층 최대 3회 도전
+python3 bot.py now            # 현재 게임 화면 판정(ADB 사용)
+python3 bot.py test frames/example.png  # 저장된 캡처 판정(오프라인)
+tail -f log.txt               # 다른 터미널에서 진행 확인
+touch stop                   # 다른 터미널에서 봇 정지 요청
+```
+
+새 `run`은 기존 `stop` 파일을 지운 뒤 시작한다. 종료는 `log.txt`의 `끝: 승 … 패 …`로 확인한다. `results.json`에 시각과 `win`·`lose`·`giveup`·`stuck`이 누적되고, 결과·정지 화면은 `frames/`에 저장된다. 봇이 켜진 동안 `now` 등 다른 ADB 명령을 동시에 실행하지 않는다. 4층 재입장 시 잠금 해제에는 보유한 황혼의 근원 1개가 사용될 수 있다. `mk` 명령은 원본 녹화에서 템플릿을 재생성하므로 녹화 자료가 있는 개발 작업에서만 사용한다.
+
+---
+
 ## 일일 퀘스트 (`daily/`) — 하루 루틴 자동
 
 ```
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/daily
+cd /Users/hyeonwoo/orca/7ds-auto-bots/daily
 ```
 매출 정산 → 기사단 출석 → 사라스 6층 소탕 → 순찰대 → 소환전·섬멸전 6종(인듀라 Extreme, 나머지 Hell, 첫 줄 추천 AI 초대) → 친구 코인 → 일일 임무 확인.
 주점(메인) 화면에서 시작. Python3 + numpy + Pillow.
@@ -122,12 +161,12 @@ cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/daily
 ## 공통 도구 (`tools/`)
 
 ```
-cd /Users/hyeonwoo/orca/workspaces/7ds-auto-bots/claude/tools
+cd /Users/hyeonwoo/orca/7ds-auto-bots/tools
 ```
 
 | 명령 | 동작 |
 |---|---|
-| `tools/ar-dismiss.sh` | 직접 플레이할 때 "AR 설치" 안내창을 1초마다 자동으로 닫기 |
+| `./ar-dismiss.sh` | 직접 플레이할 때 "AR 설치" 안내창을 1초마다 자동으로 닫기 |
 
 **ADB 확인:** `/Applications/BlueStacks.app/Contents/MacOS/hd-adb -s 127.0.0.1:5555 shell echo hi`
 (포트가 다르면 `export RB_SERIAL=127.0.0.1:<포트>`)

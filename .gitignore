@@ -43,3 +43,6 @@ eikthyrnir/results.json
 eikthyrnir/run_console.txt
 eikthyrnir/stop
 __pycache__/
+
+.venv/
+.transcendent-monitor.json
