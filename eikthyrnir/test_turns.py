@@ -5,11 +5,33 @@ from bot import Eik
 
 
 class TurnTests(unittest.TestCase):
+    def test_signal_with_intervening_buffs(self):
+        from pathlib import Path
+        from PIL import Image
+        import numpy as np
+        bot = self.bot()
+        for name, expected in (("str_buff", "str"), ("hp_buff", "hp"),
+                               ("spd_stance", "spd"), ("str_skull", "str"),
+                               ("no_signal", None)):
+            with self.subTest(name=name):
+                # 실전 HUD의 아이콘 줄만 보존. 칼 위치가 밀려도 버프 색을 읽지 않는다.
+                a = np.zeros((960, 540, 3), dtype=np.uint8)
+                a[12:44, 90:360] = np.asarray(Image.open(Path(__file__).parent / "testdata" / (name + ".png")))
+                bot.scr = a.repeat(2, 0).repeat(2, 1)
+                self.assertEqual(bot.need_attr(), expected)
+                if name == "str_buff":
+                    # 실제 칼 아이콘만 지워도 청록 버프/파란 공격 버프를
+                    # 다음 속성으로 오인하지 않아야 한다.
+                    a[:, 192:212] = 0
+                    bot.scr = a.repeat(2, 0).repeat(2, 1)
+                    self.assertIsNone(bot.need_attr())
+
     def bot(self):
         bot = Eik.__new__(Eik)
         bot.mem = {"pt4": 2, "full": 2}
         for name in ("log", "grab", "snap", "finish", "fill_rest"):
             setattr(bot, name, Mock())
+        bot.play_name = Mock(return_value=False)
         return bot
 
     def test_batch_loss_limit(self):
@@ -60,7 +82,9 @@ class TurnTests(unittest.TestCase):
         bot.p4()
         self.assertEqual(bot.mem["full"], 3)
         self.assertEqual(bot.play.call_count, 3)
-        bot.play_name.assert_called_once()
+        self.assertEqual(bot.mem["seq_next"], "hp")
+        self.assertEqual(bot.play_name.call_args_list[0].args[0], ["ult_frey"])
+        self.assertEqual(bot.play_name.call_args_list[1].args[0], ["skuld2"])
 
     def test_only_strength_ultimate_keeps_sequence(self):
         bot = self.bot()
@@ -86,7 +110,21 @@ class TurnTests(unittest.TestCase):
             bot.p4()
             self.assertEqual(bot.mem["seq_next"], start)
             self.assertCountEqual([c.args[0] for c in bot.play.call_args_list], [1, 2, 3])
-            bot.play_name.assert_not_called()
+            self.assertEqual(bot.play_name.call_args.args[0], ["skuld2"])
+
+    def test_counter_fallback_uses_only_one_stance(self):
+        bot = self.bot()
+        bot.str_immune = Mock(return_value=False)
+        bot.need_attr = Mock(return_value="spd")
+        bot.my_turn = Mock(return_value=True)
+        bot.boss_stance = Mock(return_value=True)
+        bot.usable = Mock(return_value=[(0, "skuld2", 2), (1, "skuld2", 1),
+                                       (2, "frey2", 3)])
+        bot.play = Mock(return_value=True)
+        bot.p4()
+        bot.play.assert_called_once()
+        self.assertEqual(bot.play.call_args.args[0], 0)
+        bot.fill_rest.assert_called_once()
 
     def test_broken_sequence_does_not_attack_counter_stance(self):
         bot = self.bot()

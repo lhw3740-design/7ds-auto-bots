@@ -163,21 +163,10 @@ class Eik(Bot):
             self.finish("P3 남은 칸")
 
     def need_attr(self):
-        """보스 HP바 위 아이콘 줄: 속성 방패(빨·초·파·노·보라) 바로 오른쪽 '속성+칼' 아이콘 = 다음에 써야 할 속성(사용자 12-19 저녁).
-        보라 방패를 찾고 그 오른쪽 한 칸(반 해상도 20~29px)의 공 색으로 판단. 못 찾으면 None(4페이즈 첫 턴엔 아이콘 없음)"""
-        a = self.scr[::2, ::2].astype(int)
-        R, G, B = a[..., 0], a[..., 1], a[..., 2]
-        pur = ((R > 110) & (B > 170) & (G < 90))[20:44, 90:360]
-        ys, xs = np.nonzero(pur)
-        if len(xs) < 6: return None
-        x0 = xs.min(); sel = (xs >= x0) & (xs <= x0 + 8)
-        px = int(np.median(xs[sel])) + 90; py = int(np.median(ys[sel])) + 20
-        for dx in range(20, 30):
-            r, g, b = a[py - 3:py + 4, px + dx - 3:px + dx + 4].reshape(-1, 3).mean(0)
-            if r > 150 and g < 110 and b < 110: return "str"
-            if g > 120 and r < 110 and b < 110: return "hp"
-            if b > 150 and r < 110: return "spd"
-        return None
+        # 12-21: 방패와 칼 사이에 버프가 끼면 고정 오프셋은 버프 색을 읽는다.
+        # 칼 형태와 속성 공을 함께 확인하고 모호하면 저장한 순서를 따른다.
+        from eikthyrnir.signal_vision import next_attribute
+        return next_attribute(self.scr)
 
     def boss_stance(self):
         """보스 반격 자세(주황 사각 + 꺾인 화살표, 디펜시브 혼: 맞으면 1500% 반격). 12-20 실전 jpg: 자세 턴 주황 68~201, 평소 0~33"""
@@ -255,7 +244,13 @@ class Eik(Bot):
             if self.mem["full"] >= 3 and self.mem["seq_next"] == "str":
                 self.grab()
                 if self.my_turn() and self.play_name(["ult_frey"], "P4 %d사이클 완료 → 4번째 칸 프레이 필살기(절명)" % self.mem["full"]):
-                    pass
+                    self.mem["seq_next"] = "hp"
+            # 12-21 패배 로그: 순서를 완성한 턴에도 자세를 손에 두고 이동만 한 뒤
+            # 프레이가 이탈했다. 원인은 미확정이나, 남는 칸에 피해 감소 자세를
+            # 한 장 쓰는 방어적 보완. 절명 마무리 우선순위는 유지한다.
+            self.grab()
+            if self.my_turn():
+                self.play_name(["skuld2"], "P4 남은 칸 방어 자세(한 턴 1장)")
         if broken:
             # 12-20 실전 분석: 진 판은 4페이즈 4~5턴째 보스가 버프(공격·방어·회복, 파란 아이콘)·반격 자세를 건 뒤 아군 2명이 한꺼번에 쓰러짐.
             # 남는 칸(순서는 이미 깨짐): ① 스쿨드 자세(아군 받는 피해 -35%, 한 번에 최대 HP 50% 상한) ② 티르(적 버프 해제)
@@ -273,13 +268,16 @@ class Eik(Bot):
             if st:
                 self.log("  P4 보스 반격 자세 → 남는 칸에 추가 공격 안 함")
                 fill = ["skuld2"]
+            used_stance = False
             for _ in range(4):
                 self.grab()
                 if not self.my_turn(): return
-                h = [x for x in self.usable() if x[1] in fill]
+                h = [x for x in self.usable() if x[1] in fill
+                     and not (used_stance and x[1] == "skuld2")]
                 if not h: break
                 h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
-                self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2]))
+                if self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2])):
+                    if h[0][1] == "skuld2": used_stance = True
         # 순서 밖 공격은 회복/반격을 유발할 수 있다. 이동 실패 시에도
         # finish()의 임의 공격 대체를 쓰지 않고 공통 이동/칸 닫기로 끝낸다.
         self.fill_rest()
