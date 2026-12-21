@@ -32,7 +32,21 @@ class TurnTests(unittest.TestCase):
         for name in ("log", "grab", "snap", "finish", "fill_rest"):
             setattr(bot, name, Mock())
         bot.play_name = Mock(return_value=False)
+        bot.move = Mock(return_value=False)
         return bot
+
+    def test_missing_attribute_merges_before_fallback_attacks(self):
+        bot = self.bot()
+        bot.str_immune = Mock(return_value=False)
+        bot.need_attr = Mock(return_value="spd")
+        bot.my_turn = Mock(side_effect=[True, True, False])
+        bot.usable = Mock(return_value=[(0, "tyr1", 1), (1, "skuld2", 1),
+                                       (2, "tyr1", 1), (3, "ult_frey", "U")])
+        bot.move = Mock(return_value=True)
+        bot.play = Mock()
+        bot.p4()
+        bot.move.assert_called_once_with("P4 순서 카드 부족 → 합치기 우선", merge_only=True)
+        bot.play.assert_not_called()
 
     def test_batch_loss_limit(self):
         import tempfile
