@@ -2,7 +2,7 @@
 """일일 퀘스트 봇 — 사용자가 2026-12-09에 직접 진행한 순서(daily/rec/0209_1)를 그대로 따라 한다(상점 방문 제외).
 
 순서: 매출 정산 → AD BONUS 무료 룰렛 5회 → 기사단 출석 → SP던전 요새 첨탑 사라스 소탕(MAX)
-      → 순찰대 보상·자동 편성·역참 타라 파견 → 소환전 소탕 → 섬멸전 Hell 6종(AI 초대: 두 번째 줄)
+      → 순찰대 보상·자동 편성·역참 타라 파견 → 소환전 소탕 → 섬멸전 Hell 6종(AI 초대: 검색 메뉴의 추천 AI 첫 줄)
       → 친구 우정 코인 모두 보내기 → 일일 임무 화면 열어서 확인.
 규칙: 구매·다이아 금지(누르는 버튼은 위 녹화에서 사용자가 누른 것뿐), 섬멸전에서 지면 그 보스는 건너뜀.
 오늘 끝낸 작업은 state/<날짜>.json에 적어 두고 다시 돌려도 건너뛴다(--force로 무시). 게임 일일 초기화 = 자정.
@@ -408,7 +408,7 @@ class Bot:
         if not self.wait(["lobby", "ai_btn", "lobby_start"], 60): self.snap("nolobby_" + name); return "skip"
         time.sleep(1.5)
         self.tap(270, 1340, "AI 초대 버튼")
-        if self.wait(["search"], 6, dismiss=False):
+        if self.wait_ai_search():
             # 사용자 결정 12-10: 둘째 줄 친구는 날마다 바뀜 → 첫 줄 '섬멸전 추천 AI (보스) 토벌지원'
             time.sleep(0.8); self.tap(975, 640, "AI 초대(첫 줄: 섬멸전 추천 AI)"); time.sleep(1.5)
         else: log("  검색 창 안 열림")
@@ -426,6 +426,14 @@ class Bot:
             self.check_ar(); self.grab()
             if not self.has("battle"): return "skip"
         return self.fight(name)
+
+    def wait_ai_search(self):
+        """12-24 패치: EVENT 동료 탭 아래 두 번째 메뉴가 기존 AI 검색이다."""
+        screen = self.wait(["search", "ai_event_menu"], 6, dismiss=False)
+        if screen == "ai_event_menu":
+            self.tap(105, 710, "EVENT 아래 두 번째 메뉴(기존 AI 검색)")
+            screen = self.wait(["search"], 8, dismiss=False)
+        return screen == "search"
 
     def fight(self, name):
         """전투: AUTO 켜고 VICTORY까지"""
