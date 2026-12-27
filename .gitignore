@@ -53,3 +53,6 @@ __pycache__/
 **/rewards.jsonl.tmp
 **/reward-pending/
 **/reward-session.txt
+
+# Eik freeze diagnostic events
+**/freeze_events.jsonl

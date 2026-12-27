@@ -13,6 +13,7 @@ import json, os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from pybattle.core import Bot
+from eikthyrnir.recovery import FreezeRecoveryMixin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ATTR = {"skuld": "hp", "tyr": "hp", "frey": "str", "thor": "spd"}
@@ -32,7 +33,7 @@ def attr(name):
     return ATTR.get(c) if c else None
 
 
-class Eik(Bot):
+class Eik(FreezeRecoveryMixin, Bot):
     def initial_streak(self):
         # 묶음 경계에서도 연속 실패 제한을 유지한다.
         try:
