@@ -46,3 +46,10 @@ __pycache__/
 
 .venv/
 .transcendent-monitor.json
+
+# Local reward evidence / runtime state
+.cache/
+**/rewards.jsonl
+**/rewards.jsonl.tmp
+**/reward-pending/
+**/reward-session.txt

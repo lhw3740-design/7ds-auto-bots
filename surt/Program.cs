@@ -91,6 +91,7 @@ namespace RatBot
             SurtRun run = checkpoint == null ? new SurtRun(loops, maxFloor, battle, resume) :
                 SurtRun.Restore(checkpoint, battle);
             stopAuto = false;
+            RewardCapture.StartSession(Dir, checkpoint != null);
             SaveState(StatePath, run.Checkpoint());
             autoThread = new Thread(delegate() {
                 try { Run(run, battle, resume || checkpoint != null, new RunIO()); }
@@ -155,6 +156,8 @@ namespace RatBot
             public Func<bool> DismissAr = () => A.DismissArInstaller();
             public Action<int> Wait = Thread.Sleep;
             public Func<long> Now;
+            public Action<Img, int, string, string> RecordRewards = (frame, floor, outcome, attempt) =>
+                RewardCapture.Save(Dir, frame, "surt", floor, outcome, attempt);
             public Action<Point, SurtAct> Send = delegate(Point p, SurtAct gesture)
             {
                 if (gesture != null && gesture.Swipe) A.Swipe(p.X, p.Y, gesture.X2, gesture.Y2, 900);
@@ -207,7 +210,15 @@ namespace RatBot
                     now = io.Now();
                     if (stopAuto || watch.Expired(now)) break;
                     battle.Gesture = null;
+                    string beforeStep = run.Checkpoint();
+                    bool wasFighting = run.StageName == "Fight" || run.StageName == "Enter";
+                    int rewardFloor = run.ExpectedFloor;
+                    if (wasFighting && (scene.Screen == Screen.Victory || scene.Screen == Screen.Defeat))
+                        io.RecordRewards(lastFrame, rewardFloor,
+                            scene.Screen == Screen.Victory ? "win" : "lose", RewardCapture.Attempt(beforeStep));
                     Point? action = run.Step(scene, now);
+                    if (wasFighting && run.StageName == "Return" && scene.Screen != Screen.Victory && scene.Screen != Screen.Defeat)
+                        io.RecordRewards(lastFrame, rewardFloor, "unknown", RewardCapture.Attempt(beforeStep));
                     lock (stateLock)
                     {
                         if (stopAuto) break;

@@ -26,12 +26,13 @@ namespace RatBot
         // Keep the established result-screen timing. A recognisable battle HUD
         // cancels the missing-frame count even when the usual battle marker is gone.
         static string ReadBattleResult(Img im, string screen, bool seenBattle,
-            ref int missingFrames, Func<bool> battleHudVisible)
+            ref int missingFrames, Func<bool> battleHudVisible, Action<string> captureRewards = null)
         {
             if (screen == "FAILED")
             {
                 Log.W("battle FAILED");
                 SaveSnap(im, "failed");
+                if (captureRewards != null) captureRewards("lose");
                 A.Tap(540, 1805);
                 Thread.Sleep(3000);
                 return "LOSE";
@@ -41,6 +42,7 @@ namespace RatBot
             if (!seenBattle || missingFrames < 20) return null;
             Log.W("battle ended (" + screen + ")");
             SaveSnap(im, "end");
+            if (captureRewards != null) captureRewards("win"); // Reader still validates an actual, fully revealed victory screen.
             return "END";
         }
 

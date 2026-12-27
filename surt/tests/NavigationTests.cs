@@ -92,6 +92,8 @@ namespace RatBot
                 var battle = new Program.BattleInput();
                 run = new SurtRun(1, 1, battle, true);
                 var io = new Program.RunIO();
+                var rewards = new List<string>();
+                io.RecordRewards = (frame, floor, outcome, attempt) => rewards.Add(outcome);
                 long now = 0;
                 int poll = 0, resultTaps = 0;
                 var controls = new List<Point>();
@@ -122,6 +124,7 @@ namespace RatBot
                 Check(run.Finished == "complete" && controls.Count == 4 && controls[0] == Layout.Result &&
                     controls[1] == Layout.Result && controls[2] == Layout.Reset && controls[3] == new Point(715,1100),
                     "recover transient failures, then complete exactly once");
+                Check(rewards.Count == 1 && rewards[0] == "win", "capture rewards once before result retries");
 
                 string[] captures = Directory.GetFiles(Path.Combine(tmp, "frames"), "*_waiting.bmp");
                 Check(captures.Length == 1, "diagnostic survives missing PNG encoder");
