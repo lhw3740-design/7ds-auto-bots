@@ -35,6 +35,7 @@ class RewardsTests(unittest.TestCase):
         expected = {
             'bird': {'bird_orb': 1, 'bird_feather': 3, 'purple_essence': 30},
             'deer': {'deer_orb': 1, 'deer_horn': 6, 'gold_essence': 15},
+            'deer_live': {'deer_orb': 1, 'deer_horn': 7, 'purple_essence': 15},
             'dogs': {'dogs_orb': 2, 'dogs_claw': 5, 'blue_essence': 15, 'black_essence': 15},
             'rat': {'rat_root': 1, 'rat_fruit': 2, 'blue_essence': 15, 'gold_essence': 15},
             'surt': {'gold_essence': 7, 'volund': 3},

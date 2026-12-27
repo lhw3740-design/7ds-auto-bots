@@ -41,6 +41,16 @@ def recheck(folder):
     temp = path.with_suffix('.jsonl.tmp')
     temp.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows), encoding='utf-8')
     temp.replace(path)
+    results_path = folder / 'results.json'
+    if results_path.exists():
+        results = json.loads(results_path.read_text(encoding='utf-8'))
+        statuses = {row['attempt']: row['status'] for row in rows}
+        for result in results:
+            if result.get('reward_attempt') in statuses:
+                result['reward_status'] = statuses[result['reward_attempt']]
+        temp_results = results_path.with_suffix('.json.tmp')
+        temp_results.write_text(json.dumps(results, ensure_ascii=False, indent=0), encoding='utf-8')
+        temp_results.replace(results_path)
     print('확인 필요 기록 %d건 재판독(시도 ID와 획득 시각 유지)' % count)
 
 
