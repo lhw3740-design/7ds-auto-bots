@@ -8,7 +8,7 @@
 카드 등급은 카드 위 테두리 색(y 1640~1650)으로: 동(1성)·은(2성)·금(3성)·필살기(보라/파랑).
 사용 칸 4개(y 1400~1560): 비었을 때 어둡고 고름(std<35) / 카드가 놓이면 밝고 복잡 / 적 턴엔 칸 자체가 없음.
 """
-import os, sys, time, json, struct, subprocess, datetime
+import os, sys, time, json, struct, subprocess, datetime, uuid
 import numpy as np
 from PIL import Image
 
@@ -535,13 +535,18 @@ class Bot:
             for k in range(1, n + 1):
                 self.log("--- %d/%d회 ---" % (k, n))
                 if not self.enter(): break
+                self._reward_attempt = uuid.uuid4().hex
+                self._reward = None
                 r = self.battle()
                 self.snap("result_%d_%s" % (k, r))
                 if r == "giveup": self.log("  (포기 → 다시 입장)")
                 if r == "win": wins += 1; streak = 0
                 else: losses += 1; streak += 1
                 self.log("%d회 결과: %s (승 %d 패 %d)" % (k, r, wins, losses))
-                self.record(r)
+                try:
+                    if r in ("win", "lose"): self.capture_rewards(r)
+                finally:
+                    self.record(r)
                 if r == "stuck": break
                 if not self.after(): self.log("  결과 뒤 목록으로 못 돌아옴"); break
                 if streak >= 3: self.log("3번 연속 실패 → 멈춤"); break
@@ -550,10 +555,41 @@ class Bot:
         self.log("==== 끝: 승 %d 패 %d ====" % (wins, losses))
         return wins, losses
 
+    def capture_rewards(self, result):
+        from .rewards import default_reader, record
+        self._reward = None
+        try:
+            reader = default_reader()
+            if result == "win":
+                # Victory is detected while the chests are still closed. Do not acknowledge yet.
+                deadline = time.monotonic() + 20
+                previous = None
+                while time.monotonic() < deadline:
+                    self.check_stop()
+                    current = Image.fromarray(self.scr.astype(np.uint8))
+                    positions = reader.positions(current) if reader.ready(current) else []
+                    if positions and positions == previous: break
+                    previous = positions
+                    time.sleep(.8)
+                    self.grab()
+            image = Image.fromarray(self.scr.astype(np.uint8))
+            self._reward = record(self.here, image, os.path.basename(os.path.normpath(self.here)), 4,
+                                  result, self._reward_attempt)
+            self.log("  보상 기록: %s — %s" % (self._reward["status"], self._reward["screenshot"]))
+        except Stop:
+            raise
+        except Exception as ex:
+            self.log("  보상 기록 확인 필요: %s" % ex)
+
     def record(self, r):
         p = os.path.join(self.here, "results.json")
         d = json.load(open(p)) if os.path.exists(p) else []
-        d.append({"t": datetime.datetime.now().isoformat(timespec="seconds"), "r": r})
+        row = {"t": datetime.datetime.now().isoformat(timespec="seconds"), "r": r}
+        if getattr(self, "_reward", None):
+            row["reward_attempt"] = self._reward["attempt"]
+            row["reward_status"] = self._reward["status"]
+            row["reward_screenshot"] = self._reward["screenshot"]
+        d.append(row)
         json.dump(d, open(p, "w"), ensure_ascii=False, indent=0)
 
     # ---------- 명령 ----------

@@ -559,8 +559,11 @@ namespace RatBot
         }
 
         // ---------------- battle loop ----------------
+        static string rewardAttempt;
+
         static string Fight(int floor)
         {
+            rewardAttempt = Guid.NewGuid().ToString("N");
             Floor = floor; Phase = startPhase; startPhase = 1; aoeCount = 0; centerGone = 0; centerGoneTurn = -1; moveUltTurn = -1; atTargetPhase = 0; p2CenterSeen = false; p2CenterDown = false; lastBossZ = -1; keepLost = 0; jorMoves = 0; lastJorUltTurn = -1; bleedTurn = -1; curSel = presetSel; presetSel = ""; killTurnPhase = -1; f1KillTurn = -1; f1KillHp = -1; turn = 0; phaseRef = null;
             lastTargetTurn = -1; failTap.Clear(); stumpQTurn = -1; keepLastHp = 100;
             f2Q = 0; f2QTurn = -1; bossSelFails = 0;   // 12-07 23:14: f2QTurn left over from the previous F2 fight (same turn no.) -> "right pillar kill already queued" -> skipped the P2 rule
@@ -579,7 +582,8 @@ namespace RatBot
                 {
                     string scr = ScreenName(im);
                     string result = ReadBattleResult(im, scr, seenBattle, ref noBattle,
-                        delegate { return PhaseDigit(im) > 0 && HandReal(sc) >= 3; });
+                        delegate { return PhaseDigit(im) > 0 && HandReal(sc) >= 3; },
+                        delegate(string outcome) { RewardCapture.Save(Dir, im, "ratatoskr", floor, outcome, rewardAttempt); });
                     if (result != null) return result;
                     if (scr == "DARK") { A.Tap(540, 300); lastTouch = DateTime.Now; Thread.Sleep(1500); continue; }
                     if (!seenHud && scr.StartsWith("OTHER") && noBattle % 4 == 3 && (DateTime.Now - fightStart).TotalSeconds < 45) { A.Tap(540, 1850); lastTouch = DateTime.Now; } // SKIP intro

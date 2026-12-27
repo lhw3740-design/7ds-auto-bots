@@ -19,6 +19,10 @@ BlueStacks 화면을 ADB로 캡처해 이미지 인식으로 마수전을 자동
 
 앞으로 추가 예정: `nidhoggr/`(1~3층 루프), 그리고 아래 `auto-loop/`.
 
+### 보상 추적
+- 수르트·라타토스크·초월 4층 세 봇은 결과 확인 전에 보상과 원본을 기록한다. 집계·환경·미확인 항목은 `docs/reward-tracking.md` 참고.
+- `python3 tools/reward_report.py`로 보스/층/아이템별 실제 획득량을 집계한다. 소비량은 제외하므로 재고와는 다르다.
+
 ### 공통 코드와 빌드
 - `common/`: ADB 래퍼와 AR 설치 안내 감지, `serve` 명령 파일 루프, 로그, 카드 템플릿·슬롯 인식, 기존 물약·입장·결과·정보창·파티 등록 처리.
 - `surt/`: `run [N=20] [maxFloor=1]`. 좌표는 `Contracts.cs`의 `Layout`, 인식은 `SurtVision.Read`, 전투 판단은 `ISurtStrategy.Decide(Scene)`에 연결한다.
