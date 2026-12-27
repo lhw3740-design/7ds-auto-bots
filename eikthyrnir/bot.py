@@ -34,6 +34,17 @@ def attr(name):
 
 
 class Eik(FreezeRecoveryMixin, Bot):
+    def grab(self):
+        super().grab()
+        # Sunday entry warning: positively match its unique text AND confirmation.
+        # Restrict this to the entry observation loop; never confirm arbitrary dialogs.
+        if getattr(self, "freeze_mode", None) == "enter" and self.has_any(["weekly_reset_text"]) and self.has_any(["weekly_reset_ok"]):
+            self.check_stop()
+            self.tap(710, 1190, "주간 초기화 임박 안내 확인")
+            time.sleep(.8)
+            super().grab()
+        return self.scr
+
     def initial_streak(self):
         # 수정 후 사용자가 새 묶음을 요청했을 때만 명시적으로 한 번 초기화한다.
         if getattr(self, "new_batch", False):

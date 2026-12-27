@@ -17,3 +17,6 @@ defeat      ../pybattle/ref/defeat  300 360 480 110   # FAILED(마수에게 패�
 # 12-27 홈 복귀 뒤 전투 일시정지 메뉴: 두 버튼 함께 확인 후 돌아가기만
 pause_return 1227_recovery/pause 330 780 420 85
 pause_quit 1227_recovery/pause 330 1220 420 85
+
+weekly_reset_text  ../pybattle/ref/eik_weekly_reset  320 740 440 230
+weekly_reset_ok  ../pybattle/ref/eik_weekly_reset  620 1160 180 70

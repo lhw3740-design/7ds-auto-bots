@@ -103,6 +103,30 @@ class TurnTests(unittest.TestCase):
             self.assertEqual(path.read_text(), history)
             self.assertEqual(bot.initial_streak(), 3)
 
+    def test_weekly_reset_warning_only_confirms_matching_entry_dialog(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        from PIL import Image
+        from eikthyrnir.recovery import FreezeRecoveryMixin
+        root = Path(__file__).parent
+        source = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        source[:1300] = np.asarray(Image.open(root.parent / "pybattle/ref/eik_weekly_reset.png"))
+        for mode, both, expected in (("enter", True, 1), ("turn", True, 0),
+                                     ("enter", False, 0)):
+            with self.subTest(mode=mode, both=both):
+                bot = Eik(str(root))
+                bot.freeze_mode = mode
+                bot.check_stop = Mock()
+                bot.tap = Mock()
+                screen = source.copy()
+                if not both: screen[740:970, 320:760] = 0
+                def capture(): bot.scr = screen
+                with patch.object(FreezeRecoveryMixin, "grab", side_effect=capture), patch("bot.time.sleep"):
+                    bot.grab()
+                self.assertEqual(bot.tap.call_count, expected)
+                if expected: self.assertEqual(bot.tap.call_args.args[:2], (710, 1190))
+
     def bot(self):
         bot = Eik.__new__(Eik)
         bot.mem = {"pt4": 2, "full": 2}
