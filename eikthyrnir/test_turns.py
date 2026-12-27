@@ -34,10 +34,12 @@ class TurnTests(unittest.TestCase):
         for stamp, immunity, signal in (("215253", False, "spd"), ("220021", True, "spd"),
                                         ("220109", True, "spd"), ("221037", False, "str")):
             with self.subTest(stamp=stamp):
+                bot.mem = {}  # 서로 다른 전투의 독립 HUD 자료
                 bot.scr = np.zeros((1920, 1080, 3), dtype=np.uint8)
                 bot.scr[:88, 180:1000] = np.asarray(Image.open(Path(__file__).parent / "testdata" / ("hud_" + stamp + ".png")))
                 self.assertIs(bot.str_immune(), immunity)
                 self.assertEqual(bot.need_attr(), signal)
+        bot.mem = {}
         bot.scr[:] = 0
         self.assertIsNone(bot.str_immune())
         self.assertIsNone(bot.need_attr())
@@ -126,6 +128,36 @@ class TurnTests(unittest.TestCase):
                     bot.grab()
                 self.assertEqual(bot.tap.call_count, expected)
                 if expected: self.assertEqual(bot.tap.call_args.args[:2], (710, 1190))
+
+    def test_immunity_removal_is_latched_until_next_battle_memory_reset(self):
+        from unittest.mock import patch
+        bot = self.bot()
+        bot.scr = None
+        with patch("eikthyrnir.signal_vision.strength_immunity", side_effect=[None, True, False, True]) as reader:
+            self.assertIsNone(bot.str_immune())
+            self.assertIs(bot.str_immune(), True)
+            self.assertIs(bot.str_immune(), False)
+            self.assertIs(bot.str_immune(), False)
+            self.assertEqual(reader.call_count, 3)
+            bot.mem = {}  # Bot.battle resets memory for every attempt.
+            self.assertIs(bot.str_immune(), True)
+
+    def test_p3_blessing_uses_other_attribute_to_preserve_thor_when_possible(self):
+        for hp_count, expected in ((3, [4, 5, 6]), (2, [0, 1, 2])):
+            with self.subTest(hp_count=hp_count):
+                bot = self.bot()
+                hand = [(i, "thor1", 1) for i in range(4)]
+                hand += [(4+i, "tyr1", 1) for i in range(hp_count)]
+                bot.usable = Mock(side_effect=lambda: hand[:])
+                bot.my_turn = Mock(return_value=True)
+                def play(index, why):
+                    hand[:] = [x for x in hand if x[0] != index]
+                    return True
+                bot.play = Mock(side_effect=play)
+                bot.p3(1)
+                self.assertEqual([call.args[0] for call in bot.play.call_args_list], expected)
+                bot.fill_rest.assert_called_once()
+                bot.finish.assert_not_called()
 
     def bot(self):
         bot = Eik.__new__(Eik)

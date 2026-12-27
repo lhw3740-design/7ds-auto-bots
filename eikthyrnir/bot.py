@@ -4,7 +4,7 @@
 속성: 스쿨드·티르 = 체력(hp), 프레이 = 근력(str), 토르 = 속력(spd). 카드 색이 아니라 캐릭터로 판단.
 P1: 시작 패 고정 → 스쿨드 크레센트 그레이스 → 티르 리벨리온 심볼 → 토르 라이트닝 시프트 → 토르 썬더스톰(한 턴 처치, 급류 회피).
 P2: 한 턴에 한 속성만(섞으면 공격 불가). 스쿨드 자세는 한 턴에 하나씩 먼저 → 같은 속성 단일기·티르. 모자라면 카드 옮기기.
-P3: 홀수 턴(가호 2턴 지속) = 가장 많은 속성 카드 3장 + 아무 카드(스쿨드 자세 추천). 짝수 턴 = 센 카드.
+P3: 홀수 턴 = 같은 속성 3장(다른 속성으로 가능하면 토르 보존) + 자세/이동. 짝수 턴 = 토르 2장·프레이 1장 보존 후 공격.
 P4: 한 턴에 근력 1 → 체력 1 → 속력 1, 남은 행동은 카드 옮기기(합치기 우선). 순서에 맞는 카드가 없으면 합치기 → 아무 카드.
     체력 차례엔 티르 우선(개성: 적 1명일 때 스킬 사용 시 적 버프 해제 — 보스 회복 버프 대응).
     근→체→속 3사이클 뒤 근력 면역 풀림 → 4번째 사이클 시작에 프레이 필살기(절명).
@@ -179,7 +179,13 @@ class Eik(FreezeRecoveryMixin, Bot):
             self.dmg(save=("ult_frey", "ult_thor"), reserve={"spd": 2, "str": 1}, phase=3)
             return
         h = self.usable()
-        a, c = self.best_attr([x for x in h if x[1] != "skuld2"])
+        attacks = [x for x in h if x[1] != "skuld2"]
+        a, c = self.best_attr(attacks)
+        # [사용자 확인] 다른 속성 3장으로 가호가 가능하면 토르를 P4용으로 보존.
+        other, count = self.best_attr([x for x in attacks if attr(x[1]) != "spd"])
+        if a == "spd" and count >= 3:
+            a, c = other, count
+            self.log("  P3 다른 속성으로 가호 가능 → 토르 카드 보존")
         self.log("  P3 홀수 턴: 가호용 %s 3장 (보유 %d)" % (a, c))
         done = 0
         for _ in range(4):
@@ -193,7 +199,7 @@ class Eik(FreezeRecoveryMixin, Bot):
         if done < 3: self.log("  P3 같은 속성 %d장뿐(가호 못 받을 수 있음)" % done)
         self.grab()
         if self.my_turn() and not self.play_name(["skuld2"], "P3 남은 칸 스쿨드 자세"):
-            self.finish("P3 남은 칸")
+            self.fill_rest()  # 이동 실패 시 임의 공격으로 보존한 토르를 쓰지 않는다.
 
     def need_attr(self):
         # 12-21: 방패와 칼 사이에 버프가 끼면 고정 오프셋은 버프 색을 읽는다.
@@ -208,9 +214,15 @@ class Eik(FreezeRecoveryMixin, Bot):
         return int(((R > 200) & (G > 120) & (G < 190) & (B < 70)).sum()) > 55
 
     def str_immune(self):
-        """빨간 속성+피해 감소 표 아이콘 자체를 확인한다. 못 읽으면 None."""
+        """[사용자 확인] 근력 면역은 한 번 풀리면 그 전투에서 다시 생기지 않는다."""
+        if self.mem.get("str_immunity_removed"):
+            return False
         from eikthyrnir.signal_vision import strength_immunity
-        return strength_immunity(self.scr)
+        observed = strength_immunity(self.scr)
+        if observed is False:
+            self.mem["str_immunity_removed"] = True
+            self.log("  P4 근력 면역 해제 확인 → 이번 전투 동안 유지")
+        return observed
 
     def p4(self):
         """사용자 12-19 저녁: 신호등은 턴을 넘어 이어짐(1턴 근·체·속·근 → 2턴 체·속·근·체). 보스 HP바 위 '속성+칼' 아이콘이
