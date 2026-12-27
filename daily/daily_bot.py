@@ -563,7 +563,7 @@ class Bot:
         self.snap("gacha_timeout"); log("  뽑기 결과 화면을 못 찾음"); return "fail"
 
     def t_gacha(self):
-        """캐릭터 무료 뽑기 2회(사용자 12-13·녹화 12-14): 뽑기 → <일곱개의 대죄> 뽑기 배너 → gacha_draw() 두 번.
+        """캐릭터 무료 뽑기 2회(사용자 12-13·녹화 12-14): 뽑기 → <일곱개의 대죄> 커스텀/기존 뽑기 배너 → gacha_draw() 두 번.
         '1일 2회 무료' 표시가 없으면(다 씀) 1회 뽑기 버튼(다이아 3)을 누르지 않는다."""
         self.go_main()
         self.tap(620, 1870, "뽑기"); time.sleep(4); self.grab()
@@ -573,14 +573,15 @@ class Bot:
         found = False
         for i in range(14):
             self.check_stop(); self.grab()
-            if self.has("gacha_7ds"): found = True; break
+            if any(self.has(name) for name in ("gacha_7ds", "gacha_custom", "gacha_freetag")):
+                found = True; break
             self.tap(1040, 830, "다음 배너"); time.sleep(3)
         if not found:
             self.snap("gacha_nobanner"); log("  <일곱개의 대죄> 뽑기 배너 못 찾음"); self.tap(110, 1870, "주점"); time.sleep(3); return False
         ok = False
         for i in range(3):
             if self.state.get("gacha_n", 0) >= 2: ok = True; break
-            if not self.wait(["gacha_7ds"], 15, dismiss=False): self.snap("gacha_lost"); break
+            if not self.wait(["gacha_7ds", "gacha_custom", "gacha_freetag"], 15, dismiss=False): self.snap("gacha_lost"); break
             r = self.gacha_draw()
             if r == "ok": self.done("gacha_n", self.state.get("gacha_n", 0) + 1); log("  무료 뽑기 %d/2" % self.state["gacha_n"])
             elif r == "nofree":
