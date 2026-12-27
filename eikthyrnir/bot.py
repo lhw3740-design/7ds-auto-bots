@@ -35,6 +35,11 @@ def attr(name):
 
 class Eik(FreezeRecoveryMixin, Bot):
     def initial_streak(self):
+        # 수정 후 사용자가 새 묶음을 요청했을 때만 명시적으로 한 번 초기화한다.
+        if getattr(self, "new_batch", False):
+            self.new_batch = False
+            self.log("새 묶음: 이전 승패 기록 보존, 연패 카운터만 0부터 시작")
+            return 0
         # 묶음 경계에서도 연속 실패 제한을 유지한다.
         try:
             with open(os.path.join(self.here, "results.json"), encoding="utf-8") as f:
@@ -102,14 +107,26 @@ class Eik(FreezeRecoveryMixin, Bot):
                 self.log("  P1 고정 카드 %s 없음 → 센 카드" % name); self.dmg(); return
         self.finish()
 
-    def dmg(self, save=()):
+    def dmg(self, save=(), reserve=None, phase=None):
         for _ in range(6):
             self.grab()
             if not self.my_turn(): return
-            h = [x for x in self.usable() if x[1] not in save]
-            if not h: self.finish(); return
+            if phase is not None and self.phase() != phase: return
+            h = self.spare_cards([x for x in self.usable() if x[1] not in save], reserve or {})
+            if not h:
+                if reserve: self.fill_rest()
+                else: self.finish()
+                return
             h.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99, -self.rank(x)))
             self.play(h[0][0], "%s %s" % (h[0][1], h[0][2]))
+
+    @staticmethod
+    def spare_cards(hand, reserve):
+        """Keep normal attribute cards for the next signal cycle, preserving ult policy."""
+        counts = {a: sum(attr(x[1]) == a and not x[1].startswith("ult") for x in hand)
+                  for a in reserve}
+        return [x for x in hand if x[1].startswith("ult") or attr(x[1]) not in reserve
+                or counts[attr(x[1])] > reserve[attr(x[1])]]
 
     def best_attr(self, h, need=1):
         cnt = {}
@@ -145,7 +162,11 @@ class Eik(FreezeRecoveryMixin, Bot):
     def p3(self, n):
         if n % 2 == 0:
             # 12-19 실전: 여기서 프레이·토르 필살기를 써서 4페이즈(4사이클 절명, 속력 카드 부족)에 없었음 → 아껴 둠
-            self.log("  P3 짝수 턴(가호 유지) → 센 카드(프레이·토르 필살기는 4페이즈용으로 아낌)"); self.dmg(save=("ult_frey", "ult_thor")); return
+            # 12-27 3연패 중 두 판: 마지막 토르 일반기 2장까지 소모해 P4 속력 순서가 막힘.
+            # 가호용 홀수 턴은 기존 규칙 유지. 짝수 턴만 토르 2장·프레이 1장을 남긴다.
+            self.log("  P3 짝수 턴 → 토르 일반기 2장·프레이 1장 및 두 필살기 보존")
+            self.dmg(save=("ult_frey", "ult_thor"), reserve={"spd": 2, "str": 1}, phase=3)
+            return
         h = self.usable()
         a, c = self.best_attr([x for x in h if x[1] != "skuld2"])
         self.log("  P3 홀수 턴: 가호용 %s 3장 (보유 %d)" % (a, c))
@@ -176,19 +197,9 @@ class Eik(FreezeRecoveryMixin, Bot):
         return int(((R > 200) & (G > 120) & (G < 190) & (B < 70)).sum()) > 55
 
     def str_immune(self):
-        """근력 피해 면역(빨간 공 + 방패 아이콘)이 아직 있나. 보라 방패 왼쪽에 빨간 공이 있으면 True, 없으면 False,
-        아이콘 줄을 못 찾으면 None. (12-19 실전 화면: 3사이클 뒤 빨간 방패가 사라지고 빨강+칼만 남음)"""
-        a = self.scr[::2, ::2].astype(int)
-        R, G, B = a[..., 0], a[..., 1], a[..., 2]
-        pur = ((R > 110) & (B > 170) & (G < 90))[20:44, 90:360]
-        ys, xs = np.nonzero(pur)
-        if len(xs) < 6: return None
-        px = int(xs.min()) + 90
-        # 12-19 21시: 20~44줄이면 실제 화면(슬라이스 축소)에서 바로 아래 빨간 HP바 가장자리가 섞여 면역이 계속 '있음'
-        # (같은 턴 jpg에선 풀림) → 아이콘 줄만(22~40), 공 모양 덩어리(가로 4px 이상)로
-        red = ((R > 170) & (G < 120) & (B < 120))[22:40, 90:px - 4]
-        cols = np.nonzero(red.sum(0) >= 2)[0]
-        return len(cols) >= 4 and int(red.sum()) >= 10
+        """빨간 속성+피해 감소 표 아이콘 자체를 확인한다. 못 읽으면 None."""
+        from eikthyrnir.signal_vision import strength_immunity
+        return strength_immunity(self.scr)
 
     def p4(self):
         """사용자 12-19 저녁: 신호등은 턴을 넘어 이어짐(1턴 근·체·속·근 → 2턴 체·속·근·체). 보스 HP바 위 '속성+칼' 아이콘이
@@ -284,6 +295,10 @@ class Eik(FreezeRecoveryMixin, Bot):
                 h = [x for x in self.usable() if x[1] in fill
                      and not (used_stance and x[1] == "skuld2")]
                 if not h: break
+                # 순서 밖 패 정리로 다음 근력/속력 카드까지 전부 소모하지 않는다.
+                # 근력 면역이 실제로 풀린 경우에는 기존 마무리 공격을 허용한다.
+                h = self.spare_cards(h, {"spd": 1, **({"str": 1} if not late else {})})
+                if not h: break
                 h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
                 if self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2])):
                     if h[0][1] == "skuld2": used_stance = True
@@ -292,4 +307,6 @@ class Eik(FreezeRecoveryMixin, Bot):
         self.fill_rest()
 
 if __name__ == "__main__":
-    Eik(HERE).main(sys.argv)
+    bot = Eik(HERE)
+    bot.new_batch = "--new-batch" in sys.argv
+    bot.main(sys.argv)

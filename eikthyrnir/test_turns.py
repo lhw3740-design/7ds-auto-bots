@@ -26,6 +26,83 @@ class TurnTests(unittest.TestCase):
                     bot.scr = a.repeat(2, 0).repeat(2, 1)
                     self.assertIsNone(bot.need_attr())
 
+    def test_loss_hud_immunity_and_scaled_signal(self):
+        from pathlib import Path
+        from PIL import Image
+        import numpy as np
+        bot = self.bot()
+        for stamp, immunity, signal in (("215253", False, "spd"), ("220021", True, "spd"),
+                                        ("220109", True, "spd"), ("221037", False, "str")):
+            with self.subTest(stamp=stamp):
+                bot.scr = np.zeros((1920, 1080, 3), dtype=np.uint8)
+                bot.scr[:88, 180:1000] = np.asarray(Image.open(Path(__file__).parent / "testdata" / ("hud_" + stamp + ".png")))
+                self.assertIs(bot.str_immune(), immunity)
+                self.assertEqual(bot.need_attr(), signal)
+        bot.scr[:] = 0
+        self.assertIsNone(bot.str_immune())
+        self.assertIsNone(bot.need_attr())
+
+    def test_p3_even_preserves_two_thor_normals_and_one_frey(self):
+        bot = self.bot()
+        hand = [(0, "thor1", 1), (1, "thor2", 1), (2, "frey1", 3),
+                (3, "tyr1", 1), (4, "skuld1", 1), (5, "ult_frey", "U")]
+        bot.my_turn = Mock(return_value=True)
+        bot.phase = Mock(return_value=3)
+        bot.usable = Mock(side_effect=lambda: hand[:])
+        def play(index, why):
+            hand[:] = [x for x in hand if x[0] != index]
+            return True
+        bot.play = Mock(side_effect=play)
+        bot.p3(2)
+        self.assertCountEqual([call.args[0] for call in bot.play.call_args_list], [3, 4])
+        self.assertEqual(len(hand), 4)
+        bot.fill_rest.assert_called_once()
+
+    def test_p3_stops_damage_on_phase_transition(self):
+        bot = self.bot()
+        bot.my_turn = Mock(return_value=True)
+        bot.phase = Mock(return_value=4)
+        bot.usable = Mock()
+        bot.p3(2)
+        bot.usable.assert_not_called()
+        bot.fill_rest.assert_not_called()
+
+    def test_blocked_fallback_keeps_last_strength_card_while_immune(self):
+        bot = self.bot()
+        bot.mem["stuck"] = 2
+        bot.str_immune = Mock(return_value=True)
+        bot.need_attr = Mock(return_value="spd")
+        bot.my_turn = Mock(return_value=True)
+        bot.boss_stance = Mock(return_value=False)
+        hand = [(0, "frey2", 3), (1, "frey2", 3)]
+        bot.usable = Mock(side_effect=lambda: hand[:])
+        def play(index, why):
+            hand[:] = [x for x in hand if x[0] != index]
+            return True
+        bot.play = Mock(side_effect=play)
+        bot.p4()
+        bot.play.assert_called_once()
+        self.assertEqual(len(hand), 1)
+        bot.fill_rest.assert_called_once()
+
+    def test_explicit_new_batch_preserves_history_and_stops_after_three_new_losses(self):
+        import tempfile
+        from pathlib import Path
+        bot = self.bot()
+        bot.enter = Mock(return_value=True)
+        bot.after = Mock(return_value=True)
+        bot.record = Mock()
+        bot.battle = Mock(return_value="lose")
+        bot.new_batch = True
+        with tempfile.TemporaryDirectory() as bot.here:
+            path = Path(bot.here) / "results.json"
+            history = '[{"r":"lose"},{"r":"lose"},{"r":"lose"}]'
+            path.write_text(history)
+            self.assertEqual(bot.run(20), (0, 3))
+            self.assertFalse(bot.new_batch)
+            self.assertEqual(path.read_text(), history)
+            self.assertEqual(bot.initial_streak(), 3)
+
     def bot(self):
         bot = Eik.__new__(Eik)
         bot.mem = {"pt4": 2, "full": 2}
