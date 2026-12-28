@@ -56,3 +56,6 @@ __pycache__/
 
 # Eik freeze diagnostic events
 **/freeze_events.jsonl
+
+# Eik immunity diagnostic events
+**/immunity_checks.jsonl

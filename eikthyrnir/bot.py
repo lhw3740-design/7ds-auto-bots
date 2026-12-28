@@ -10,10 +10,13 @@ P4: 한 턴에 근력 1 → 체력 1 → 속력 1, 남은 행동은 카드 옮�
     근→체→속 3사이클 뒤 근력 면역 풀림 → 4번째 사이클 시작에 프레이 필살기(절명).
 """
 import json, os, sys, time
+from collections import Counter
+from pathlib import Path
+from datetime import datetime
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from pybattle.core import Bot
-from eikthyrnir.recovery import FreezeRecoveryMixin
+from eikthyrnir.recovery import FreezeRecoveryMixin, HostResumed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ATTR = {"skuld": "hp", "tyr": "hp", "frey": "str", "thor": "spd"}
@@ -95,6 +98,12 @@ class Eik(FreezeRecoveryMixin, Bot):
                 self.play(h[0][0], "%s(옮기기 실패) %s" % (why, h[0][1]))
 
     def turn(self, ph):
+        try:
+            return self._turn(ph)
+        except HostResumed:
+            self.log("  잠자기 전 카드 선택 중단 → 새 턴 관측으로 복귀")
+
+    def _turn(self, ph):
         # 마지막 칸 입력 지연으로 같은 턴이 다시 반환될 수 있다(12-20 16:28 ccce).
         # 페이즈 턴/신호등 사이클을 다시 세지 않고 남은 행동만 처리한다.
         if "c" in self.slots():
@@ -152,12 +161,16 @@ class Eik(FreezeRecoveryMixin, Bot):
     def p2(self):
         h = self.usable()
         a, c = self.best_attr(h)
-        if any(x[1] == "skuld2" for x in h) and sum(1 for x in h if attr(x[1]) == "hp") >= 2: a = "hp"
+        if any(x[1] == "skuld2" for x in h) and (sum(attr(x[1]) == "hp" for x in h) >= 2
+                or self.mem.get("p2_last_attr") in ("str", "spd")):
+            a = "hp"  # 공격 턴 뒤 자세 1장뿐이어도 보호: P2 프레이 조기 사망 보완.
+        c = sum(attr(x[1]) == a for x in h)
+        self.mem["p2_last_attr"] = a
         self.log("  P2 이번 턴 속성 %s (%d장)" % (a, c))
         used_stance = False
         for _ in range(4):
             self.grab()
-            if not self.my_turn(): return
+            if not self.my_turn() or self.phase() != 2: return
             h = [x for x in self.usable() if attr(x[1]) == a]
             if not used_stance:
                 st = [x for x in h if x[1] == "skuld2"]
@@ -168,7 +181,21 @@ class Eik(FreezeRecoveryMixin, Bot):
             if not h: break
             h.sort(key=lambda x: (DMG.index(x[1]) if x[1] in DMG else 99, -self.rank(x)))
             self.play(h[0][0], "P2 %s %s %s" % (a, h[0][1], h[0][2]))
-        self.finish("P2 같은 속성 없음 → 옮기기")
+        self.fill_rest()  # 같은 속성 부족 시 자세 재사용·임의 공격 없이 이동/닫기로 종료
+
+    def blessing_attr(self, attacks):
+        counts = Counter(attr(x[1]) for x in attacks)
+        feasible = [a for a in ('hp', 'str', 'spd') if counts[a] >= 3]
+        if not feasible: return self.best_attr(attacks)
+        # Blessing first; among valid choices avoid exhausting either signal color.
+        # User-approved Thor reserve wins ties, but not at the cost of zero STR.
+        def score(a):
+            left = dict(counts); left[a] -= 3
+            strength, speed = left.get('str', 0), left.get('spd', 0)
+            return (min(strength, 1)+min(speed, 1), min(strength, 1)+min(speed, 2),
+                    a == 'hp', a != 'spd', counts[a])
+        chosen = max(feasible, key=score)
+        return chosen, counts[chosen]
 
     def p3(self, n):
         if n % 2 == 0:
@@ -176,29 +203,27 @@ class Eik(FreezeRecoveryMixin, Bot):
             # 12-27 3연패 중 두 판: 마지막 토르 일반기 2장까지 소모해 P4 속력 순서가 막힘.
             # 가호용 홀수 턴은 기존 규칙 유지. 짝수 턴만 토르 2장·프레이 1장을 남긴다.
             self.log("  P3 짝수 턴 → 토르 일반기 2장·프레이 1장 및 두 필살기 보존")
+            self.grab()
+            if self.my_turn() and self.phase() == 3:
+                self.play_name(["skuld2"], "P3 짝수 턴 방어 자세(한 턴 1장)")
             self.dmg(save=("ult_frey", "ult_thor"), reserve={"spd": 2, "str": 1}, phase=3)
             return
         h = self.usable()
         attacks = [x for x in h if x[1] != "skuld2"]
-        a, c = self.best_attr(attacks)
-        # [사용자 확인] 다른 속성 3장으로 가호가 가능하면 토르를 P4용으로 보존.
-        other, count = self.best_attr([x for x in attacks if attr(x[1]) != "spd"])
-        if a == "spd" and count >= 3:
-            a, c = other, count
-            self.log("  P3 다른 속성으로 가호 가능 → 토르 카드 보존")
+        a, c = self.blessing_attr(attacks)
         self.log("  P3 홀수 턴: 가호용 %s 3장 (보유 %d)" % (a, c))
         done = 0
         for _ in range(4):
             if done >= 3: break
             self.grab()
-            if not self.my_turn(): return
+            if not self.my_turn() or self.phase() != 3: return
             h = [x for x in self.usable() if attr(x[1]) == a and x[1] != "skuld2"]
             if not h: break
             h.sort(key=lambda x: (x[1].startswith("ult"), DMG.index(x[1]) if x[1] in DMG else 99))
             if self.play(h[0][0], "P3 가호 %d/3 %s" % (done + 1, h[0][1])): done += 1
         if done < 3: self.log("  P3 같은 속성 %d장뿐(가호 못 받을 수 있음)" % done)
         self.grab()
-        if self.my_turn() and not self.play_name(["skuld2"], "P3 남은 칸 스쿨드 자세"):
+        if self.my_turn() and self.phase() == 3 and not self.play_name(["skuld2"], "P3 남은 칸 스쿨드 자세"):
             self.fill_rest()  # 이동 실패 시 임의 공격으로 보존한 토르를 쓰지 않는다.
 
     def need_attr(self):
@@ -214,15 +239,36 @@ class Eik(FreezeRecoveryMixin, Bot):
         return int(((R > 200) & (G > 120) & (G < 190) & (B < 70)).sum()) > 55
 
     def str_immune(self):
-        """[사용자 확인] 근력 면역은 한 번 풀리면 그 전투에서 다시 생기지 않는다."""
-        if self.mem.get("str_immunity_removed"):
-            return False
+        """Confirmed removal is permanent, but absence needs repeated evidence."""
+        if self.mem.get("str_immunity_removed"): return False
         from eikthyrnir.signal_vision import strength_immunity
-        observed = strength_immunity(self.scr)
-        if observed is False:
+        readings = []
+        for sample in range(3):
+            if sample:
+                time.sleep(.6)
+                self.grab()
+                if not self.my_turn() or self.phase() != 4: return None
+            detail = {}
+            observed = strength_immunity(self.scr, detail)
+            signal = self.need_attr()
+            screenshot = self.snap("p4_immunity_%d" % sample)
+            readings.append({"observed": observed, "signal": signal, "screenshot": screenshot, **detail})
+            if observed is True:
+                self.mem["str_immunity_seen"] = True
+                break
+        confirmed = (len(readings) == 3 and all(r['observed'] is False and r['signal'] for r in readings)
+                     and (self.mem.get('str_immunity_seen') or self.mem.get('full', 0) >= 3))
+        result = True if any(r['observed'] is True for r in readings) else (False if confirmed else None)
+        if confirmed:
             self.mem["str_immunity_removed"] = True
-            self.log("  P4 근력 면역 해제 확인 → 이번 전투 동안 유지")
-        return observed
+            self.log("  P4 근력 면역 해제 3회 확인 → 이번 전투 동안 유지")
+        self._immunity_event({"t": datetime.now().astimezone().isoformat(), "result": result,
+                              "full_cycles": self.mem.get('full', 0), "readings": readings})
+        return result
+
+    def _immunity_event(self, event):
+        with (Path(self.here) / "immunity_checks.jsonl").open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(event, ensure_ascii=False) + "\n")
 
     def p4(self):
         """사용자 12-19 저녁: 신호등은 턴을 넘어 이어짐(1턴 근·체·속·근 → 2턴 체·속·근·체). 보스 HP바 위 '속성+칼' 아이콘이
@@ -232,8 +278,8 @@ class Eik(FreezeRecoveryMixin, Bot):
         self.grab()
         imm = self.str_immune()
         # 사용자 12-19 저녁: 근력 면역(빨간 방패)이 사라지면 바로 프레이 필살기(보통 근·체·속 3사이클 뒤 4번째 근력 카드).
-        # 아이콘을 못 읽으면 예전처럼 4페이즈 4번째 턴부터
-        late = (imm is False) or (imm is None and cyc >= 3)
+        # 불명확한 판독으로 순서 밖 공격을 허용하지 않는다. 3사이클 뒤 추가 절명은 아래에서 별도 처리.
+        late = imm is False
         if imm and cyc >= 2: self.snap("p4_imm_check")     # 면역 판정 확인용 원본 화면(12-19)
         self.log("  P4 근력 면역 %s → 프레이 필살기 %s" % ({True: "있음", False: "풀림", None: "모름"}[imm], "우선" if late else "일반기 우선 후 필요시 사용"))
         seen = self.need_attr()
@@ -276,7 +322,7 @@ class Eik(FreezeRecoveryMixin, Bot):
             self.mem["stuck"] = 0
             self.mem["full"] = self.mem.get("full", 0) + 1
             # 사용자 12-20(흔한 공략): 근체속 ×3사이클이 끝나면 근력 면역이 풀리니 3사이클을 끝낸 그 턴 4번째 칸에 바로 프레이 필살기
-            if self.mem["full"] >= 3 and self.mem["seq_next"] == "str":
+            if self.mem["full"] >= 3 and self.mem["seq_next"] == "str" and imm is not True:
                 self.grab()
                 if self.my_turn() and self.play_name(["ult_frey"], "P4 %d사이클 완료 → 4번째 칸 프레이 필살기(절명)" % self.mem["full"]):
                     self.mem["seq_next"] = "hp"
@@ -305,13 +351,14 @@ class Eik(FreezeRecoveryMixin, Bot):
             fill = ["skuld2", "tyr2", "tyr1"]
             # 12-20 12:14 패배: 토르가 쓰러져 속력 차례에서 4턴 내내 옮기기만 함 — 근력 면역이 풀리고 프레이 필살기·카드가 손에 있었는데도.
             # 사용자 규칙: 합칠 게 없으면 '풀린 속성' 스킬 → 그래도 안 되면 아무 스킬로 패 돌리기.
-            if late: fill = ["ult_frey", "frey1", "frey2"] + fill          # 근력 면역 풀림 → 프레이 공격이 통함
+            if late: fill = ["skuld2", "ult_frey", "frey1", "frey2", "tyr2", "tyr1"]          # 근력 면역 풀림 → 프레이 공격이 통함
             stuck = self.mem.get("stuck", 0) + 1; self.mem["stuck"] = stuck
             if stuck >= 2 and not st: fill += ["frey1", "frey2", "skuld1", "thor1", "thor2"]   # 2턴 연속 막힘 → 아무 공격으로 패 돌리기
             if st:
                 self.log("  P4 보스 반격 자세 → 남는 칸에 추가 공격 안 함")
                 fill = ["skuld2"]
             used_stance = False
+            used_attack = False
             for _ in range(4):
                 self.grab()
                 if not self.my_turn(): return
@@ -320,11 +367,15 @@ class Eik(FreezeRecoveryMixin, Bot):
                 if not h: break
                 # 순서 밖 패 정리로 다음 근력/속력 카드까지 전부 소모하지 않는다.
                 # 근력 면역이 실제로 풀린 경우에는 기존 마무리 공격을 허용한다.
-                h = self.spare_cards(h, {"spd": 1, **({"str": 1} if not late else {})})
+                # Even after immunity opens, keep a normal STR/SPD card for the
+                # next signal; permit at most one out-of-sequence attack per turn.
+                h = self.spare_cards(h, {"spd": 1, "str": 1})
+                if used_attack: h = [x for x in h if x[1] == "skuld2"]
                 if not h: break
                 h.sort(key=lambda x: (fill.index(x[1]), -self.rank(x)))
                 if self.play(h[0][0], "P4 남는 칸 스킬 %s %s" % (h[0][1], h[0][2])):
                     if h[0][1] == "skuld2": used_stance = True
+                    else: used_attack = True
         # 순서 밖 공격은 회복/반격을 유발할 수 있다. 이동 실패 시에도
         # finish()의 임의 공격 대체를 쓰지 않고 공통 이동/칸 닫기로 끝낸다.
         self.fill_rest()

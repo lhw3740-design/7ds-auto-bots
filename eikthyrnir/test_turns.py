@@ -30,18 +30,19 @@ class TurnTests(unittest.TestCase):
         from pathlib import Path
         from PIL import Image
         import numpy as np
+        from eikthyrnir.signal_vision import strength_immunity
         bot = self.bot()
-        for stamp, immunity, signal in (("215253", False, "spd"), ("220021", True, "spd"),
+        for stamp, immunity, signal in (("215253", None, "spd"), ("220021", True, "spd"),
                                         ("220109", True, "spd"), ("221037", False, "str")):
             with self.subTest(stamp=stamp):
                 bot.mem = {}  # 서로 다른 전투의 독립 HUD 자료
                 bot.scr = np.zeros((1920, 1080, 3), dtype=np.uint8)
                 bot.scr[:88, 180:1000] = np.asarray(Image.open(Path(__file__).parent / "testdata" / ("hud_" + stamp + ".png")))
-                self.assertIs(bot.str_immune(), immunity)
+                self.assertIs(strength_immunity(bot.scr), immunity)
                 self.assertEqual(bot.need_attr(), signal)
         bot.mem = {}
         bot.scr[:] = 0
-        self.assertIsNone(bot.str_immune())
+        self.assertIsNone(strength_immunity(bot.scr))
         self.assertIsNone(bot.need_attr())
 
     def test_p3_even_preserves_two_thor_normals_and_one_frey(self):
@@ -129,23 +130,52 @@ class TurnTests(unittest.TestCase):
                 self.assertEqual(bot.tap.call_count, expected)
                 if expected: self.assertEqual(bot.tap.call_args.args[:2], (710, 1190))
 
-    def test_immunity_removal_is_latched_until_next_battle_memory_reset(self):
+    def test_immunity_removal_requires_three_clear_samples_and_prior_evidence(self):
         from unittest.mock import patch
         bot = self.bot()
         bot.scr = None
-        with patch("eikthyrnir.signal_vision.strength_immunity", side_effect=[None, True, False, True]) as reader:
+        bot.my_turn = Mock(return_value=True)
+        bot.phase = Mock(return_value=4)
+        bot.need_attr = Mock(return_value="str")
+        with patch("bot.time.sleep"), patch("eikthyrnir.signal_vision.strength_immunity", side_effect=[False]*3):
+            self.assertIsNone(bot.str_immune())  # P4 entry absence cannot latch.
+        with patch("eikthyrnir.signal_vision.strength_immunity", return_value=True):
+            self.assertIs(bot.str_immune(), True)
+        with patch("bot.time.sleep"), patch("eikthyrnir.signal_vision.strength_immunity", side_effect=[False, None, False]):
             self.assertIsNone(bot.str_immune())
-            self.assertIs(bot.str_immune(), True)
+        with patch("bot.time.sleep"), patch("eikthyrnir.signal_vision.strength_immunity", return_value=False):
             self.assertIs(bot.str_immune(), False)
+        with patch("eikthyrnir.signal_vision.strength_immunity", return_value=True) as reader:
             self.assertIs(bot.str_immune(), False)
-            self.assertEqual(reader.call_count, 3)
-            bot.mem = {}  # Bot.battle resets memory for every attempt.
+            reader.assert_not_called()
+            bot.mem = {}
             self.assertIs(bot.str_immune(), True)
+
+    def test_immunity_absence_without_signal_does_not_latch(self):
+        from unittest.mock import patch
+        bot = self.bot(); bot.mem['str_immunity_seen'] = True
+        bot.scr = None
+        bot.my_turn = Mock(return_value=True); bot.phase = Mock(return_value=4)
+        bot.need_attr = Mock(return_value=None)
+        with patch("bot.time.sleep"), patch("eikthyrnir.signal_vision.strength_immunity", return_value=False):
+            self.assertIsNone(bot.str_immune())
+        self.assertFalse(bot.mem.get('str_immunity_removed'))
+
+    def test_blessing_preserves_both_colors_in_previous_seventh_loss(self):
+        # Previous run: 3 Frey + 3 Thor. Don't spend all Frey merely to save Thor.
+        bot = self.bot()
+        hand = [(i, 'frey1', 1) for i in range(3)] + [(i+3, 'thor1', 1) for i in range(3)]
+        self.assertEqual(bot.blessing_attr(hand), ('str', 3))  # equally impossible; user Thor tie preference
+        hand += [(6, 'thor2', 1)]
+        self.assertEqual(bot.blessing_attr(hand), ('spd', 4))  # Frey3 / Thor1 remains
+        hand += [(7, 'tyr1', 1), (8, 'tyr1', 1), (9, 'tyr1', 1)]
+        self.assertEqual(bot.blessing_attr(hand), ('hp', 3))
 
     def test_p3_blessing_uses_other_attribute_to_preserve_thor_when_possible(self):
         for hp_count, expected in ((3, [4, 5, 6]), (2, [0, 1, 2])):
             with self.subTest(hp_count=hp_count):
                 bot = self.bot()
+                bot.phase = Mock(return_value=3)
                 hand = [(i, "thor1", 1) for i in range(4)]
                 hand += [(4+i, "tyr1", 1) for i in range(hp_count)]
                 bot.usable = Mock(side_effect=lambda: hand[:])
@@ -162,9 +192,10 @@ class TurnTests(unittest.TestCase):
     def bot(self):
         bot = Eik.__new__(Eik)
         bot.mem = {"pt4": 2, "full": 2}
-        for name in ("log", "grab", "snap", "finish", "fill_rest"):
+        for name in ("log", "grab", "snap", "finish", "fill_rest", "_immunity_event"):
             setattr(bot, name, Mock())
         bot.play_name = Mock(return_value=False)
+        bot.phase = Mock(return_value=4)
         bot.move = Mock(return_value=False)
         return bot
 
@@ -220,7 +251,7 @@ class TurnTests(unittest.TestCase):
 
     def test_three_successful_cards_complete_cycle(self):
         bot = self.bot()
-        bot.str_immune = Mock(return_value=True)
+        bot.str_immune = Mock(return_value=None)
         bot.need_attr = Mock(return_value="str")
         bot.my_turn = Mock(return_value=True)
         bot.usable = Mock(return_value=[(0, "frey1", 1), (1, "tyr1", 1), (2, "thor1", 1)])
@@ -232,6 +263,30 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(bot.mem["seq_next"], "hp")
         self.assertEqual(bot.play_name.call_args_list[0].args[0], ["ult_frey"])
         self.assertEqual(bot.play_name.call_args_list[1].args[0], ["skuld2"])
+
+    def test_visible_immunity_blocks_fourth_slot_ultimate_even_after_three_cycles(self):
+        bot = self.bot()
+        bot.str_immune = Mock(return_value=True); bot.need_attr = Mock(return_value='str')
+        bot.my_turn = Mock(return_value=True)
+        bot.usable = Mock(return_value=[(0,'frey1',1),(1,'tyr1',1),(2,'thor1',1)])
+        bot.play = Mock(return_value=True)
+        bot.p4()
+        self.assertEqual(bot.mem['full'], 3)
+        self.assertFalse(any(call.args[0] == ['ult_frey'] for call in bot.play_name.call_args_list))
+
+    def test_p2_after_strength_turn_uses_single_stance_for_protection(self):
+        bot = self.bot(); bot.mem['p2_last_attr'] = 'str'
+        bot.phase = Mock(return_value=2); bot.my_turn = Mock(return_value=True)
+        hand = [(0,'skuld2',1),(1,'frey1',3),(2,'frey2',3)]
+        bot.usable = Mock(side_effect=lambda: hand[:])
+        def play(index, why):
+            hand[:] = [x for x in hand if x[0] != index]
+            return True
+        bot.play = Mock(side_effect=play)
+        bot.p2()
+        bot.play.assert_called_once()
+        self.assertEqual(bot.play.call_args.args[0],0)
+        bot.fill_rest.assert_called_once()
 
     def test_only_strength_ultimate_keeps_sequence(self):
         bot = self.bot()

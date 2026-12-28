@@ -35,7 +35,7 @@ def next_attribute(scr):
     return max(candidates)[1] if candidates else None
 
 
-def strength_immunity(scr):
+def strength_immunity(scr, details=None):
     """Find the actual red fist + stat-table icon; orange/light buffs are not STR immunity."""
     # Templates are loaded below once; only a small HUD strip is searched.
     a = scr[::2, ::2].astype(float)
@@ -44,7 +44,8 @@ def strength_immunity(scr):
     found = {}
     for name, base in _IMMUNITY.items():
         best = 0.0
-        for size in (15, 17, 19, 21, 23):
+        match = None
+        for size in range(15, 28):
             template = np.asarray(Image.fromarray(base.astype(np.uint8)).resize((size, size)), dtype=float)
             tpl = template.mean(2)
             centered_tpl = tpl - tpl.mean()
@@ -58,11 +59,34 @@ def strength_immunity(scr):
                 if score < .78: break
                 region = strip[y:y+size, x:x+size]
                 if float(np.abs(region-template).mean()) < 32:
-                    best = max(best, score)
-        found[name] = best
-    if found['str'] >= .78: return True
-    # Absence is meaningful only if the immunity row itself is readable.
-    if any(found[name] >= .78 for name in ('hp', 'spd', 'light', 'dark')): return False
+                    if score > best:
+                        best = score
+                        match = {"score": score, "x": int(x)+90, "y": int(y), "size": size}
+        found[name] = match
+    if details is not None: details.update(matches=found)
+    if found['str'] is not None: return True
+    # A missed red template is not disappearance: inspect the preceding cell of
+    # a positively matched HP immunity icon. The signal sword sits to the right.
+    hp, spd = found['hp'], found['spd']
+    if hp is not None and spd is not None and abs(hp['y']-spd['y']) <= 2:
+        step = spd['x']-hp['x']
+        if .85*hp['size'] <= step <= 1.4*hp['size']:
+            x, y, size = hp['x']-step, hp['y'], hp['size']
+            region = a[y:y+size, max(0,x):x+size]
+            r, g, b = region[...,0], region[...,1], region[...,2]
+            red = int(((r > 140) & (r > 1.5*g) & (r > 1.5*b)).sum())
+            if details is not None: details['red_before_hp'] = red
+            if red >= max(8, size*size*.04): return True
+    # A single non-red match is not proof of absence. Require an ordered adjacent
+    # pair in the actual immunity row, at the same scale and vertical position.
+    order = ('hp', 'spd', 'light', 'dark')
+    for left, right in zip(order, order[1:]):
+        a, b = found[left], found[right]
+        if a is None or b is None: continue
+        if abs(a['y']-b['y']) > 2 or abs(a['size']-b['size']) > 2: continue
+        if not .85*a['size'] <= b['x']-a['x'] <= 1.4*a['size']: continue
+        if min(a['score'], b['score']) < .78: continue
+        return False
     return None
 
 

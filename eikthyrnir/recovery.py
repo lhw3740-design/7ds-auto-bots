@@ -1,5 +1,8 @@
 """에이크 전용 화면 정지 복구. 같은 프로세스·같은 전투를 홈 왕복으로 다시 그린다."""
 import datetime
+import contextlib
+import os
+import sys
 import json
 from pathlib import Path
 import subprocess
@@ -15,6 +18,38 @@ ACTIVITY = PACKAGE + '/com.netmarble.fpplugin.FPActivity'
 
 class ScreenRecovered(Exception):
     """Restart only the observation loop, never a pending card decision."""
+
+
+class HostResumed(ScreenRecovered):
+    """Discard only pre-sleep observation and restart its timeout."""
+
+
+class HostClock:
+    def __init__(self): self.previous = None
+
+    def observe(self, wall, monotonic):
+        previous, self.previous = self.previous, (wall, monotonic)
+        if previous is None: return False
+        wall_gap, active_gap = wall-previous[0], monotonic-previous[1]
+        # macOS monotonic normally excludes sleep; also handle scheduler suspension.
+        return wall_gap-active_gap > 5 or active_gap > 30 or wall_gap < -5
+
+
+@contextlib.contextmanager
+def keep_awake(enabled=True):
+    process = None
+    if enabled and sys.platform == 'darwin':
+        # Lifetime is this bounded run only. No system settings changes or lid override.
+        process = subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(os.getpid())],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        if process is not None:
+            process.terminate()
+            try: process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill(); process.wait()
 
 
 class FreezeWatch:
@@ -50,6 +85,9 @@ class FreezeRecoveryMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.freeze_watch = FreezeWatch()
+        self.host_clock = HostClock()
+        self.host_resumes = 0
+        self.host_pid = None
         self.freeze_active = False
         self.freeze_mode = None
         self.freeze_recoveries = 0
@@ -149,11 +187,48 @@ class FreezeRecoveryMixin:
         finally:
             self.freeze_busy = False
 
+    def _wait_for_open_lid(self):
+        if sys.platform != 'darwin': return
+        # A maintenance DarkWake can run Python while the lid is still closed.
+        # Wait for a real return to play rather than treating its dim HUD as lost.
+        deadline = time.time()+1800
+        announced = False
+        while True:
+            self.check_stop()
+            state = subprocess.run(['/usr/sbin/ioreg', '-r', '-n', 'IOPMrootDomain', '-d', '1'],
+                                   capture_output=True, text=True, timeout=3, check=True).stdout
+            if '"AppleClamshellState" = Yes' not in state: return
+            if not announced:
+                self.log('  맥 덮개 닫힘 → 열릴 때까지 전투 입력 대기(최대 30분)')
+                announced = True
+            if time.time() >= deadline: raise Stop()
+            self._checked_wait(2)
+
     def grab(self):
         super().grab()
         if not getattr(self, 'freeze_active', False) or self.freeze_busy:
             return self.scr
         self.check_stop()
+        if self.host_clock.observe(time.time(), time.monotonic()):
+            self.freeze_watch.reset()
+            self.bad = set()
+            self._same = 0
+            self.host_resumes += 1
+            if self.host_resumes > 3:
+                self.log('  반복된 호스트 중단/복귀 → 안전 정지')
+                raise Stop()
+            self._wait_for_open_lid()
+            super().grab()  # Discard the DarkWake/dim capture too.
+            self.host_clock.previous = (time.time(), time.monotonic())
+            pid = self._command('shell', 'pidof', PACKAGE).strip()
+            if not pid or (self.host_pid is not None and pid != self.host_pid):
+                self.log('  맥 복귀 뒤 게임 프로세스 변경 → 정지')
+                raise Stop()
+            self.host_pid = pid
+            self._freeze_event({'status': 'host_resumed', 'mode': self.freeze_mode,
+                                'screenshot': self.snap('host_resumed')})
+            self.log('  맥 잠자기/실행 중단 후 복귀 → 이전 화면·대기 시간 폐기, 같은 전투 재관측')
+            raise HostResumed()
         due = self.freeze_watch.observe(self.scr, time.monotonic(),
                                         not self.has_any(self.STATIC_MENUS))
         # Record stillness during card input too, but recover only at observation boundaries.
@@ -170,6 +245,8 @@ class FreezeRecoveryMixin:
 
     def enter(self, timeout=120):
         self.freeze_recoveries = 0
+        self.host_resumes = 0
+        self.host_pid = self._command('shell', 'pidof', PACKAGE).strip() or None
         self.freeze_watch.reset()
         self.freeze_active = True
         self.freeze_mode = 'enter'
@@ -181,6 +258,8 @@ class FreezeRecoveryMixin:
                     if not entered:
                         self.freeze_active = False
                     return entered
+                except HostResumed:
+                    continue
                 except ScreenRecovered:
                     pause_retries += 1
                     if pause_retries > self.MAX_RECOVERIES + 3:
@@ -200,6 +279,8 @@ class FreezeRecoveryMixin:
             while True:
                 try:
                     return super().wait_turn(timeout)
+                except HostResumed:
+                    continue
                 except ScreenRecovered:
                     retries += 1
                     if retries > self.MAX_RECOVERIES + 3:
@@ -208,6 +289,17 @@ class FreezeRecoveryMixin:
                     # Keep self.mem/turn_no; only discard wait_turn's old hand/stability reads.
         finally:
             self.freeze_mode = None
+
+    def fill_rest(self):
+        try:
+            return super().fill_rest()
+        except HostResumed:
+            return  # Battle's next wait_turn reclassifies partial slots.
+
+    def main(self, argv):
+        cmd = argv[1] if len(argv) > 1 else 'run'
+        with keep_awake(cmd == 'run'):
+            return super().main(argv)
 
     def battle(self, max_turns=40):
         self.freeze_active = True
