@@ -400,6 +400,10 @@ class Bot:
     def has_any(self, names):
         return any(n in self.tpl and self.has(n) for n in names)
 
+    def unlock_popup(self):
+        """'황혼의 근원 x1 … 잠금을 해제하겠습니까?' 창이 떠 있는지"""
+        return self.has_any(["unlock_pop"])
+
     def result_screen(self):
         if self.has_any(["victory"]): return "win"
         if self.has_any(["defeat"]): return "lose"
@@ -441,7 +445,7 @@ class Bot:
                 continue
             if self.has_any(["defeat"]): self.tap(540, 1800, "패배 확인(입장 전 남은 화면)"); time.sleep(3); continue
             if self.has_any(["victory"]): self.tap(*self.RESULT_OK, "결과 확인(입장 전 남은 화면)"); time.sleep(3); continue
-            if self.has_any(["unlock_pop"]):
+            if self.unlock_popup():
                 # 12-19: 4층을 깨면 초월 칸이 잠김 → '황혼의 근원 x1'(보유 아이템, 다이아 아님)로 해제. 사용자 녹화 스콜 0144도 확인을 누름
                 self.tap(710, 1290, "황혼의 근원 1개로 잠금 해제"); time.sleep(2.5); continue
             if self.has_any(["used_ok"]): self.tap(540, 1250, "아이템 사용 확인"); time.sleep(1); continue
@@ -461,6 +465,8 @@ class Bot:
         while time.time() - t0 < timeout:
             self.check_stop(); self.grab()
             if self.has_any(["stage_list"]): return True
+            # 12-28: 결과 뒤에 잠금 해제 창이 떠 있으면 목록 제목이 가려 못 돌아온 것으로 멈춤 → 다음 enter()에 맡김
+            if self.unlock_popup(): return True
             if self.has_any(["sleep"]): self.tap(540, 960, "절전 해제"); time.sleep(1); continue
             if self.has_any(["victory"]): self.tap(*self.RESULT_OK, "결과 확인"); time.sleep(3); continue
             if self.has_any(["defeat"]): self.tap(540, 1800, "패배 확인"); time.sleep(3); continue

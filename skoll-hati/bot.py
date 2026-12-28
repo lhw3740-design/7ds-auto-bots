@@ -23,6 +23,12 @@ class Skoll(Bot):
     POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)
 
     # ---- 3페이즈 필살기 게이지: 보스 레벨 원 오른쪽의 노란 점(윗줄 5 + 아랫줄) ----
+    def unlock_popup(self):
+        """12-28 사용자: 잠금 해제 창에서 안 넘어감 → 정해진 자리에서 못 알아보면 주변(상하 약 60px)을 찾아봄.
+        다른 아이템·재화 창의 확인을 누르지 않게 일치 기준은 0.8 유지(맥 화면에서는 아직 검증 전)"""
+        if super().unlock_popup(): return True
+        return "unlock_pop" in self.tpl and self.find("unlock_pop", 904, 1116, 220, 860, step=4, ncc=0.8) is not None
+
     def gauges(self, samples=6):
         """필살기 게이지 칸 수. 12-19 사용자: 다음 턴에 찰 칸은 깜빡거림 → 여러 장 찍어 모든 장에서 켜진 칸만 셈"""
         locs = []
