@@ -59,3 +59,9 @@ __pycache__/
 
 # Eik immunity diagnostic events
 **/immunity_checks.jsonl
+
+# Eik supply farm runtime state
+**/supply_events.jsonl
+eikthyrnir/farm/results.json
+eikthyrnir/farm/results.tmp
+eikthyrnir/farm/stop

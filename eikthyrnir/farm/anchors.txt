@@ -1,0 +1,7 @@
+farm_team ../farm/frames/hero-review/floor1-party 115 465 850 320
+first_reward ../farm/frames/hero-review/floor1-latest 210 650 670 100
+river_unlock ../frames/1228_191803_enter_timeout 240 965 600 90
+auto_button ../farm/frames/hero-review/floor1-hand-ready 792 42 82 33
+sun_selected ../farm/frames/hero-review/floor1-party 117 620 62 70
+reset_button ../farm/frames/hero-review/floor2-entry-block 450 1815 180 70
+reset_prompt ../farm/frames/hero-review/reset-prompt 210 830 660 150

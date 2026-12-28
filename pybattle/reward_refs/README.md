@@ -12,3 +12,5 @@
 - `victory.png`: 승리 글자 영역만 축소한 화면 검증 참조.
 
 새 아이템은 실제 이름을 확인한 뒤 결과 화면 아이콘을 추가한다. 아직 모르는 아이템은 다른 이름으로 대신 등록하지 않는다. 보상 장부의 원본은 `tools/reward_report.py --recheck 보스폴더`로 재판독할 수 있다(봇 정지 중 실행).
+
+2026-12-28 에이크 1~3층 실기: `river_root.png`는 3층 일반 승리 화면의 확정 보상 128×128 타일이다. 첫 클리어 팝업은 크기·아이콘 배율이 달라 `eikthyrnir/farm/anchors/river_tile.png`로 별도 판독한다. `quantity_5_eikfarm.png`·`quantity_15_eikfarm.png`는 같은 일반 보상의 실제 5/15 글자 마스크(회귀 타일: `eikthyrnir/farm/testdata/loot*.png`).

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REFS = Path(__file__).with_name('reward_refs')
 NAMES = {
     'bird_orb': '흐레스벨그의 보주', 'bird_feather': '흐레스벨그의 깃털',
+    'river_root': '강물의 근원',
     'deer_orb': '에이크쉬르니르의 보주', 'deer_horn': '에이크쉬르니르의 부러진 뿔',
     'dogs_orb': '스콜과 하티의 보주', 'dogs_claw': '스콜과 하티의 발톱',
     'rat_root': '순환의 근원', 'rat_fruit': '위그드라실의 열매',

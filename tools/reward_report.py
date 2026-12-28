@@ -33,6 +33,7 @@ def recheck(folder):
     rows = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
     count = 0
     for row in rows:
+        if row.get('part') == 'first_clear': continue  # Separate target-resource popup; keep verified items.
         if row['status'] != 'review' or row['result'] != 'win': continue
         with Image.open(folder / row['screenshot']) as image:
             parsed = read(image.convert('RGB'))
@@ -58,13 +59,15 @@ def load(roots):
     events = {}
     for root in roots:
         for boss in BOSSES:
-            path = root / boss / 'rewards.jsonl'
-            if not path.exists(): continue
-            for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                if not line.strip(): continue
-                try: row = json.loads(line)
-                except ValueError as ex: raise ValueError('%s:%d: %s' % (path, n, ex)) from ex
-                events[(row['boss'], row['attempt'])] = row
+            paths = [root / boss / 'rewards.jsonl']
+            if boss == 'eikthyrnir': paths.append(root / boss / 'farm/rewards.jsonl')
+            for path in paths:
+                if not path.exists(): continue
+                for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                    if not line.strip(): continue
+                    try: row = json.loads(line)
+                    except ValueError as ex: raise ValueError('%s:%d: %s' % (path, n, ex)) from ex
+                    events[(row['boss'], row['attempt'])] = row
     return list(events.values())
 
 
