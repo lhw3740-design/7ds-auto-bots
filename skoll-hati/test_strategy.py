@@ -76,6 +76,43 @@ class StrategyTests(unittest.TestCase):
         self.assertIn((2,'ult_nas','U'),h);self.assertIn((1,'ult_duo','U'),h)
         self.assertEqual(b.cleanse_card(h),(2,'ult_nas','U'))
 
+    def test_real_cracked_gold_after_heal_and_empty_left_slots(self):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        for file,pos,empty in [('sealed_donar_heal_hand',6,{0}),('cracked_donar_hand',7,{0,1})]:
+            b.scr[1630:1900]=np.asarray(Image.open(HERE/'testdata'/(file+'.png')))
+            h=b.hand()
+            self.assertIn((pos,'donar2',3),h)
+            self.assertTrue(empty.isdisjoint(c[0] for c in h))
+        b.mem['cleanse_queued']=True;b.mem['thunderclap_pending']=True
+        b.play=Mock(return_value=True);b.snap=Mock()
+        self.assertTrue(b.unlock_step(h,[3,5]))
+        b.play.assert_called_once_with(7,'3성 천벌 강타 → 정화 뒤 두 적 게이지 3칸 감소')
+        self.assertNotIn('thunderclap_pending',b.mem)
+
+    def test_move_skips_empty_left_and_pending_unlock_never_swipes(self):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1630:1900]=np.asarray(Image.open(HERE/'testdata/cracked_donar_hand.png'))
+        b.grab=Mock();b.slots=Mock(return_value='ceee');b.my_turn=Mock(return_value=True)
+        b.check_stop=Mock();b.log=Mock()
+        with patch.object(module,'adb') as adb,patch.object(module.time,'sleep'):
+            b.move()
+            args=adb.call_args.args
+            self.assertEqual((args[3],args[5]),(str(module.HAND_X[2]),str(module.HAND_X[3])))
+            adb.reset_mock();b.mem['thunderclap_pending']=True
+            self.assertFalse(b.move());adb.assert_not_called()
+
+    def test_pending_unlock_cannot_fall_through_to_moves_or_slot_closing(self):
+        b=self.bot();b.mem={'thunderclap_pending':True,'g_turn':[3,4],'cleanse_queued':True}
+        b.grab=Mock();b.my_turn=Mock(return_value=True);b.phase=Mock(return_value=3)
+        b.slots=Mock(return_value='ceee');b.hand=Mock(return_value=[])
+        b.pick=Mock();b.move=Mock();b.tap=Mock()
+        with patch.object(module.time,'sleep'):
+            with self.assertRaises(module.Stop):b.turn(3)
+        b.pick.assert_not_called();b.move.assert_not_called();b.tap.assert_not_called()
+        for recovery in (b.fill_rest,b.unstick):
+            with self.assertRaises(module.Stop):recovery()
+        b.tap.assert_not_called()
+
     def test_attack_sealed_gold_requires_queued_cleanse_before_selection(self):
         b=self.bot();b.blocked_donar={1}
         self.assertFalse(b.unlock_step([(1,'donar2',3)],[3,3]));b.play.assert_not_called()
@@ -102,5 +139,6 @@ class StrategyTests(unittest.TestCase):
             b.scr[1630:1900]=np.asarray(Image.open(HERE/'testdata'/(file+'.png')))
             names=[c[1] for c in b.hand()]
             for name in expected:self.assertIn(name,names)
+            if file == 'mael_hand': self.assertIn((1,'donar2',2),b.hand())
 
 if __name__=='__main__':unittest.main()

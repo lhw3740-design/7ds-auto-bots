@@ -10,7 +10,7 @@ P3: 받는 피해 억제(상한) → 스콜·하티 필살기 게이지가 둘 �
 import os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from pybattle.core import Bot, card_feat, HAND_X
+from pybattle.core import Bot, Stop, adb, compare, card_feat, HAND_X
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGET = {1: (740, 760), 2: (279, 770)}     # 녹화에서 사용자가 누른 보스 위치(P1 오른쪽 하티, P2 왼쪽 스콜)
@@ -34,6 +34,9 @@ class Skoll(Bot):
             gray-=gray.mean();gray/=np.linalg.norm(gray)+1e-6
             self.gray_cards[name]=gray
         self.donar_gold_stars=np.asarray(Image.open(os.path.join(self.here,"anchors","donar_gold_stars.png")).convert("RGB"),dtype=np.float32)
+        self.donar_sealed_refs = [np.asarray(Image.open(os.path.join(self.here,"anchors",n+".png")).convert("RGB"),dtype=np.float32)
+                                  for n in ("donar_sealed","donar_cracked")]
+        self.donar_gold_refs = [self.donar_gold_stars] + [np.asarray(Image.open(os.path.join(self.here,"anchors",n+"_gold_stars.png")).convert("RGB"),dtype=np.float32) for n in ("donar_sealed","donar_cracked")]
         self.blocked_donar=set()
 
     # ---- 3페이즈 필살기 게이지: 보스 레벨 원 오른쪽의 노란 점(윗줄 5 + 아랫줄) ----
@@ -103,15 +106,57 @@ class Skoll(Bot):
                 # Attack-seal desaturates Donar art AND darkens gold into the
                 # bronze threshold. Identify art by shape, then verify gold stars.
                 score=float(feature @ self.gray_cards["donar2"])
-                if name=="donar2" or score>=.90:
+                sealed_score=max(compare(art,ref)[0] for ref in self.donar_sealed_refs)
+                if name=="donar2" or score>=.90 or sealed_score>=.90:
                     name="donar2"
-                    from pybattle.core import compare
                     band=image[1860:1890,x-45:x+45]
-                    n,_=compare(band,self.donar_gold_stars)
+                    n=max(compare(band,ref)[0] for ref in self.donar_gold_refs)
                     if rank!=3 and n>=.90:
                         rank=3;self.blocked_donar.add(pos)
-            out.append((pos,name,rank))
+            # The right-aligned hand leaves battlefield scenery in used slots.
+            # Core may label that scenery ?1/?2; it must never be a move source.
+            if name != "?": out.append((pos,name,rank))
         return out
+
+    def move(self, why="", merge_only=False, max_rank=2):
+        """Only drag between positively identified, occupied card positions."""
+        if self.mem.get("thunderclap_pending"): return False
+        self.grab()
+        h = self.hand()
+        occupied = {c[0] for c in h if c[1] != "?"}
+        pair = None
+        normal = [c for c in h if c[2] in (1,2,3)]
+        for a in normal:
+            for b in normal:
+                dest = a[0]+1
+                if (b[0] > dest and dest in occupied and a[1:] == b[1:]
+                        and a[2] <= max_rank):
+                    pair = (b[0],dest); break
+            if pair: break
+        if pair is None:
+            if merge_only or len(occupied)<2: return False
+            pair = tuple(sorted(occupied)[:2])
+        before = self.slots().count("c")
+        self.check_stop()
+        adb("shell","input","swipe",str(HAND_X[pair[0]]),"1760",
+            str(HAND_X[pair[1]]),"1760","900")
+        self.log("  카드 옮김 %d→%d %s" % (*pair,why))
+        time.sleep(1.5); self.grab()
+        return self.slots().count("c") > before or not self.my_turn()
+
+    def fill_rest(self):
+        # Even inherited recovery must not close a slot reserved for Thunderclap.
+        if self.mem.get("thunderclap_pending"):
+            self.snap("p3_pending_before_fill")
+            self.log("  정화 뒤 천벌 강타 미확인 → 남은 칸을 소모하지 않고 중지")
+            raise Stop()
+        return super().fill_rest()
+
+    def unstick(self):
+        if self.mem.get("thunderclap_pending"):
+            self.snap("p3_pending_before_unstick")
+            raise Stop()
+        return super().unstick()
 
     @staticmethod
     def rank_value(card):
@@ -172,6 +217,7 @@ class Skoll(Bot):
                 self.snap("p3_before_cleanse")
                 if self.play(cleanse[0],"P3 정화 먼저: "+cleanse[1]):
                     self.mem["cleanse_queued"] = True
+                    self.mem["thunderclap_pending"] = True
                     self.snap("p3_cleanse_queued")
                     return True
                 return False
@@ -183,6 +229,7 @@ class Skoll(Bot):
         # may still work. A rank-0 sealed attack is never used as a gold card.
         if self.play(gold[0][0],"3성 천벌 강타 → 정화 뒤 두 적 게이지 3칸 감소"):
             self.mem["lifted"] = True
+            self.mem.pop("thunderclap_pending",None)
             self.snap("p3_thunderclap_queued")
             return True
         self.log("  천벌 강타 선택 실패 → 상한 해제 처리하지 않음")
@@ -228,7 +275,9 @@ class Skoll(Bot):
             self.tap(*TARGET[ph], "P%d 대상 지정" % ph); self.mem["tgt%d" % ph] = True; time.sleep(1)
         self.grab()
         first = "c" not in self.slots()
-        if first: self.mem["cleanse_queued"] = False
+        if first:
+            self.mem["cleanse_queued"] = False
+            self.mem.pop("thunderclap_pending",None)
         if first:self.use_ability()
         for _ in range(8):
             self.grab()
@@ -267,6 +316,18 @@ class Skoll(Bot):
                     lifted = self.mem.get("lifted",False)
                     first = False
                     continue
+            if self.mem.get("thunderclap_pending"):
+                # A cleanse is already queued: the cracked/dark gold Donar is
+                # next. Never burn that action by moving or closing a slot.
+                for _ in range(5):
+                    time.sleep(.5); self.grab()
+                    if self.unlock_step(self.hand(),self.mem["g_turn"]): break
+                if not self.mem.get("lifted"):
+                    self.snap("p3_pending_thunderclap_unreadable")
+                    self.log("  정화 뒤 천벌 강타 선택 미확인 → 이동/빈 칸 닫기 없이 안전 중지")
+                    raise Stop()
+                lifted=True;first=False
+                continue
             p = self.pick(h, ph, lifted, first)
             if p is None:
                 if not self.move("낼 카드 없음 → 카드 옮기기"):
