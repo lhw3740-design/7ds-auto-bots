@@ -1,0 +1,79 @@
+"""No game/ADB: preserve cleanse, sequence cleanse/Thunderclap and changed team."""
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import Mock,patch
+import numpy as np
+from PIL import Image
+
+HERE=Path(__file__).resolve().parent
+spec=importlib.util.spec_from_file_location('skoll_strategy',HERE/'bot.py')
+module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+Skoll=module.Skoll
+
+class StrategyTests(unittest.TestCase):
+    def bot(self):
+        b=Skoll.__new__(Skoll);b.mem={};b.snap=Mock();b.log=Mock();b.play=Mock(return_value=True)
+        return b
+
+    def test_last_cleanse_and_gold_donar_survive_phase_one_and_two(self):
+        for phase in (1,2,3):
+            b=self.bot();h=[(0,'nas2',3),(1,'donar2',3),(2,'ult_nas','U'),(3,'roxy1',1)]
+            self.assertEqual(b.protected(h,phase,False),{0,1,2})
+            self.assertEqual(b.pick(h,phase,False,True),(3,'roxy1',1))
+            self.assertIsNone(b.pick(h[:3],phase,False,True))
+
+    def test_duplicate_heal_and_donar_may_be_used_without_spending_reserved_copy(self):
+        b=self.bot();h=[(0,'nas2',3),(1,'nas2',1),(2,'donar2',3),(3,'donar2',2)]
+        self.assertEqual(b.protected(h,2,False),{0,2})
+        self.assertEqual({c[0] for c in b.candidates(h,2,False)},{1,3})
+
+    def test_mael_gauge_reduction_never_delays_phase_three_unlock(self):
+        b=self.bot()
+        self.assertIsNone(b.pick([(0,'mael1',3),(1,'donar2',3)],3,False,True))
+        self.assertEqual(b.pick([(0,'mael1',3)],3,True,True),(0,'mael1',3))
+
+    def test_ultimate_cleanse_is_preferred_but_disabled_ultimate_is_not_selected(self):
+        b=self.bot();h=[(0,'nas2',2),(1,'ult_nas','U')]
+        self.assertEqual(b.cleanse_card(h),(1,'ult_nas','U'))
+        h[1]=(1,'ult_nas','u')
+        self.assertEqual(b.cleanse_card(h),(0,'nas2',2))
+
+    def test_same_turn_cleanse_then_thunderclap(self):
+        b=self.bot();h=[(0,'nas2',2),(1,'donar2',3)]
+        self.assertTrue(b.unlock_step(h,[3,5]))
+        self.assertTrue(b.mem['cleanse_queued']);self.assertNotIn('lifted',b.mem)
+        self.assertTrue(b.unlock_step([(1,'donar2',3)],[3,5]))
+        self.assertTrue(b.mem['lifted'])
+        self.assertEqual([c.args[0] for c in b.play.call_args_list],[0,1])
+
+    def test_failed_cleanse_or_thunderclap_never_marks_unlock(self):
+        b=self.bot();b.play.return_value=False
+        self.assertFalse(b.unlock_step([(0,'nas2',3),(1,'donar2',3)],[3,4]))
+        self.assertNotIn('cleanse_queued',b.mem);self.assertNotIn('lifted',b.mem)
+        b.mem['cleanse_queued']=True
+        self.assertFalse(b.unlock_step([(1,'donar2',3)],[3,4]))
+        self.assertNotIn('lifted',b.mem)
+
+    def test_unknown_or_low_gauge_does_not_spend_cleanse(self):
+        for gauges in ([None,3],[2,7],[7,0]):
+            b=self.bot();self.assertFalse(b.unlock_step([(0,'nas2',3),(1,'donar2',3)],gauges))
+            b.play.assert_not_called()
+
+    def test_grey_donar_allows_cleanse_but_cannot_fake_gold_unlock(self):
+        b=self.bot();self.assertTrue(b.unlock_step([(0,'nas2',3),(1,'donar2',0)],[3,3]))
+        self.assertFalse(b.unlock_step([(1,'donar2',0)],[3,3]));self.assertNotIn('lifted',b.mem)
+
+    def test_unknown_cards_and_damage_ults_are_not_fallback_before_unlock(self):
+        b=self.bot();h=[(0,'?',3),(1,'ult','U'),(2,'donar2',3),(3,'nas2',1)]
+        self.assertIsNone(b.pick(h,3,False,False))
+
+    def test_real_new_team_cards_in_both_forms(self):
+        b=Skoll(str(HERE))
+        for file,expected in [('mael_hand',('mael1','mael2')),('escanor_hand',('escanor1','escanor2'))]:
+            b.scr=np.zeros((1920,1080,3),np.float32)
+            b.scr[1630:1900]=np.asarray(Image.open(HERE/'testdata'/(file+'.png')))
+            names=[c[1] for c in b.hand()]
+            for name in expected:self.assertIn(name,names)
+
+if __name__=='__main__':unittest.main()

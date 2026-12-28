@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """초월의 스콜과 하티(4층) 봇 — 사용자 공략(12-19, skoll-hati/CLAUDE.md).
 
-P1: 오른쪽 하티 지정. 도나르 1스킬(자세 해제) → 전체기 → 단일기, 센 카드 먼저. 도나르 2스킬은 안 씀.
+P1/P2: 지정 보스 공격. 나시엔스 정화와 최고 도나르 2스킬은 P3용 보존.
 P2: 왼쪽 스콜 지정. 같은 순서.
 P3: 받는 피해 억제(상한) → 스콜·하티 필살기 게이지가 둘 다 3칸 이상일 때 3성 도나르 2스킬(모든 적 게이지 3칸 감소)로 해제.
-    그 전엔 약한 카드·정화로 턴을 넘기고(전체기·필살기 아낌), 해제 뒤엔 전체기 우선.
+    해제 턴은 나시엔스 정화/필살기 → 천벌 강타. 마엘의 게이지 감소 단일기는 해제 전 금지.
 사용: python3 bot.py run [횟수=5] / now / test x.png / mk
 """
 import os, sys, time
+import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from pybattle.core import Bot
+from pybattle.core import Bot, card_feat, HAND_X
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGET = {1: (740, 760), 2: (279, 770)}     # 녹화에서 사용자가 누른 보스 위치(P1 오른쪽 하티, P2 왼쪽 스콜)
@@ -21,6 +22,12 @@ class Skoll(Bot):
     LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "victory": 60}
     NODE = (700, 725); REGISTER = (540, 1610); START = (548, 1830); RESULT_OK = (465, 1794)
     POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)
+
+    def load(self):
+        super().load()
+        from PIL import Image
+        ref = np.asarray(Image.open(os.path.join(self.here,"cards","ult_nas_live_0.png")).convert("RGB"),dtype=np.float32)
+        self.nas_ult_gray = card_feat(np.repeat(ref.mean(2,keepdims=True),3,axis=2))
 
     # ---- 3페이즈 필살기 게이지: 보스 레벨 원 오른쪽의 노란 점(윗줄 5 + 아랫줄) ----
     def unlock_popup(self):
@@ -75,51 +82,97 @@ class Skoll(Bot):
         try: return "게이지=%s" % (self.gauges(1),)
         except Exception as e: return "게이지 오류 %s" % e
 
+    def hand(self, scr=None):
+        hand = super().hand(scr)
+        image = self.scr if scr is None else scr
+        # Nas's buff ultimate is pale/white and can be classified as generic
+        # ult/u. Recover its identity by shape; retain its availability rank.
+        # Use the actual pale ultimate art's luminance features, independently
+        # of the coloured card frame. Only inspect cards already read as ults.
+        out = []
+        for pos, name, rank in hand:
+            if rank in ("U","u"):
+                x = HAND_X[pos];art=image[1700:1830,x-45:x+45]
+                score = float(card_feat(np.repeat(art.mean(2,keepdims=True),3,axis=2)) @ self.nas_ult_gray)
+                if score >= .90: name = "ult_nas"
+            out.append((pos,name,rank))
+        return out
+
+    @staticmethod
+    def rank_value(card):
+        return 4 if card[2] in ("U","u") else card[2]
+
+    def protected(self, hand, ph, lifted):
+        """Keep a cleanse and the strongest Thunderclap through the unlock turn."""
+        keep = set()
+        if ph in (1,2) or (ph == 3 and not lifted):
+            for name in ("nas2","donar2"):
+                cards = [c for c in hand if c[1] == name]
+                if cards: keep.add(max(cards,key=self.rank_value)[0])
+            keep.update(c[0] for c in hand if c[1] == "ult_nas")
+        return keep
+
+    def candidates(self, hand, ph, lifted):
+        keep = self.protected(hand,ph,lifted)
+        return [c for c in hand if c[0] not in keep and c[2] not in ("u",0)
+                and c[1] != "?" and not ((ph in (1,2) or not lifted) and c[2] == "U")
+                and not (ph == 3 and not lifted and c[1] == "mael1")]
+
     def order(self, ph, lifted):
-        if ph in (1, 2):
-            # 12-19 사용자: 1·2페이즈는 잡을 보스를 지정하고 단일기(전체기 안 씀). 자세 해제(도나르 1) → 센 단일기 순
-            # 12-19 실전 2판: 넷째 장으로 나시엔스 1(약함)을 내서 1페이즈를 한 턴에 못 넘김(사용자는 한 턴) → 단일기 다음은
-            # 사용자가 꼽은 센 카드(록시 2·에스카 2)를 나시엔스보다 먼저. 사용자 녹화 P1·P2도 넷째 장이 록시 플레임 그라인더.
-            # donar2x = 3페이즈용 1장(가장 높은 등급)을 남기고 남는 천벌 강타(전체 150%) — 1·2페이즈를 한 턴에 못 넘겨
-            # 빙결·봉인당하던 판(12-19 실전) 대응으로 나시엔스보다 먼저 씀
-            # 12-19 6차: 2페이즈에 필살기 2장을 써서 상한 해제 턴에 몰아칠 화력이 없어 짐. 사용자 녹화도 1·2페이즈엔 필살기 안 씀
-            # (해제 턴 = 천벌 강타 + 에스카노르 합기 + 전체기, 다음 턴 록시 필살기) → 1·2페이즈 필살기는 아낌
-            return ["donar1", "breaknas", "roxy1", "merlin1", "roxy2", "esca2", "donar2x", "nas1", "nas2", "?"]
-        if ph == 3 and not lifted:
-            # 게이지가 찰 때까지 약한 카드로 턴 넘기기(전체기·필살기·도나르 2스킬 아낌)
-            # 12-19 실전: 도나르가 봉인(회색 카드)되면 인식이 '?'가 되는데, 봇이 '?'를 내다가 봉인된 3성 천벌 강타를 버림
-            # (봉인된 카드를 내면 효과 없이 사라짐) → 상한 해제 전엔 '?' 카드를 절대 안 냄
-            return ["nas2", "nas1", "donar1", "merlin1", "roxy1", "roxy2", "esca2"]
-        return ["ult", "esca2", "roxy2", "roxy1", "merlin1", "donar1", "nas1", "nas2", "?"]
+        if ph in (1,2):
+            return ["donar1","breaknas","escanor1","roxy1","mael1",
+                    "escanor2","mael2","roxy2","donar2","nas1","nas2"]
+        if not lifted:
+            # Mael1 reduces the boss gauge: never use it while waiting for 3+3.
+            return ["nas2","nas1","donar1","escanor1","roxy1","roxy2","mael2","escanor2"]
+        # Two bosses must fall together after Thunderclap. Prioritize AoE.
+        return ["ult","escanor2","mael2","roxy2","escanor1","roxy1","mael1","donar2","donar1","nas1","nas2","ult_nas"]
 
     def pick(self, h, ph, lifted, first):
-        order = self.order(ph, lifted)
+        order = self.order(ph,lifted)
         cand = []
-        d2 = sorted([x for x in h if x[1] == "donar2" and x[2] not in ("u", 0)], key=lambda x: -x[2])
-        keep = d2[0][0] if d2 else None
-        for pos, name, rank in h:
-            if rank in ("u", 0): continue
-            if name == "donar2" and ph in (1, 2) and pos != keep: name = "donar2x"
-            if name == "donar2" and not (ph == 3 and lifted): continue
-            key = name if name in order else ("ult" if rank == "U" else "?")
-            if name == "donar2x": name = "donar2"
-            if key not in order: continue
-            if key == "donar1" and ph in (1, 2) and not first: key = "nas1"   # 자세 해제는 턴 첫 장만, 나머지는 약한 단일기 취급
-            # 도나르 1이 없으면 2성 이상 베노머스 댄스(자세 해제)를 첫 장으로
-            if key == "nas1" and name == "nas1" and ph in (1, 2) and first and rank in (2, 3): key = "breaknas"
-            r = 4 if rank == "U" else rank
-            cand.append((order.index(key), -r, pos, name, rank))
-        if not cand:
-            # 단일기가 없으면 전체기(록시 2 → 에스카 2), 그것도 없으면 None → 카드 옮기기. 도나르 2스킬은 끝까지 아낌
-            for want in ("roxy2", "esca2"):
-                for pos, name, rank in h:
-                    if name == want and rank not in ("u", 0): return pos, name, rank
-            return None
-        cand.sort()
-        return cand[0][2:]
+        for pos,name,rank in self.candidates(h,ph,lifted):
+            key = "ult_nas" if name == "ult_nas" else "ult" if rank == "U" else name
+            if key == "donar1" and ph in (1,2) and not first: key = "nas1"
+            if name == "nas1" and ph in (1,2) and first and rank in (2,3): key = "breaknas"
+            if key in order: cand.append((order.index(key),-self.rank_value((pos,name,rank)),pos,name,rank))
+        return sorted(cand)[0][2:] if cand else None
+
+    @staticmethod
+    def cleanse_card(hand):
+        # The ultimate adds four turns of debuff immunity; use it when available.
+        ults = [c for c in hand if c[1] == "ult_nas" and c[2] == "U"]
+        heals = [c for c in hand if c[1] == "nas2" and c[2] in (1,2,3)]
+        return ults[0] if ults else max(heals,key=lambda c:c[2]) if heals else None
+
+    def unlock_step(self, hand, gauges):
+        """Queue cleanse before Thunderclap. Return True only if a card was queued."""
+        if len(gauges) != 2 or any(g is None or g < 3 for g in gauges): return False
+        # A grey Donar card can conceal its rank until cleanse is queued. Permit
+        # the cleanse first, then re-read; never claim an unverified gold card.
+        if not any(c[1] == "donar2" and c[2] in (0,3) for c in hand): return False
+        if not self.mem.get("cleanse_queued"):
+            cleanse = self.cleanse_card(hand)
+            if cleanse:
+                self.snap("p3_before_cleanse")
+                if self.play(cleanse[0],"P3 정화 먼저: "+cleanse[1]):
+                    self.mem["cleanse_queued"] = True
+                    self.snap("p3_cleanse_queued")
+                    return True
+                return False
+        gold = [c for c in hand if c[1] == "donar2" and c[2] == 3]
+        if not gold: return False
+        # When all relevant cards are active and no cleanse exists, Thunderclap
+        # may still work. A rank-0 sealed attack is never used as a gold card.
+        if self.play(gold[0][0],"3성 천벌 강타 → 정화 뒤 두 적 게이지 3칸 감소"):
+            self.mem["lifted"] = True
+            self.snap("p3_thunderclap_queued")
+            return True
+        self.log("  천벌 강타 선택 실패 → 상한 해제 처리하지 않음")
+        return False
 
     def use_ability(self):
-        """12-19 사용자: 에스카노르&멀린 어빌리티(라이트닝 플러리, 재사용 3턴)를 안 씀 → 빛나면 턴 처음에 누르고,
+        """12-19 사용자: 마엘&에스카노르 어빌리티(라이트닝 플러리, 재사용 3턴)를 안 씀 → 빛나면 턴 처음에 누르고,
         연출이 끝난 뒤에도 그대로 빛나면(눌림이 씹힘) 한 번 더 누름. 녹화 0114: 한 번 탭으로 바로 발동."""
         for k in range(2):
             self.grab()
@@ -127,7 +180,7 @@ class Skoll(Bot):
             if not ab:
                 if k: self.log("  어빌리티 발동 확인(빛 꺼짐)")
                 return
-            self.tap(ab[0], ab[1], "에스카노르&멀린 어빌리티" + (" (다시)" if k else ""))
+            self.tap(ab[0], ab[1], "마엘&에스카노르 어빌리티" + (" (다시)" if k else ""))
             t0 = time.time()
             time.sleep(2.5)
             while time.time() - t0 < 10:
@@ -141,12 +194,13 @@ class Skoll(Bot):
         lifted = self.mem.get("lifted", False)
         if ph in TARGET and not self.mem.get("tgt%d" % ph):
             self.tap(*TARGET[ph], "P%d 대상 지정" % ph); self.mem["tgt%d" % ph] = True; time.sleep(1)
-        first = True
         self.grab()
+        first = "c" not in self.slots()
+        if first: self.mem["cleanse_queued"] = False
         self.use_ability()
         for _ in range(8):
             self.grab()
-            if not self.my_turn(): break
+            if not self.my_turn() or self.phase() != ph: break
             h = self.hand()
             if ph == 3 and lifted and first:
                 # 12-19 4차 1판: 해제 뒤 스콜만 쓰러지고 하티가 남아 30턴 정체(상한 해제는 2턴짜리 버프, 한쪽이 죽으면 다시 못 품)
@@ -177,15 +231,17 @@ class Skoll(Bot):
                 if len(seen) == 1 and miss >= 2:
                     # 12-19 사용자: 둘 중 하나가 쓰러지면 게이지를 3칸 줄여도 받는 피해 억제(최대 HP 5%)가 안 풀림 → 다시 시작이 빠름
                     self.give_up("3페이즈 상한 해제 전에 보스 하나가 쓰러짐(게이지 %s)" % g); return
-                if d2 and len(seen) == 2 and all(x >= 3 for x in seen):
-                    self.play(d2[0][0], "3성 천벌 강타 → 두 적 게이지 3칸 감소(상한 해제)")
-                    lifted = self.mem["lifted"] = True; first = False; continue
+                if self.unlock_step(h,g):
+                    lifted = self.mem.get("lifted",False)
+                    first = False
+                    continue
             p = self.pick(h, ph, lifted, first)
             if p is None:
                 if not self.move("낼 카드 없음 → 카드 옮기기"):
-                    rest = [x for x in h if x[2] not in ("u", 0) and not (ph == 3 and not lifted and x[1] in ("?", "donar2"))]
-                    if not rest: self.log("  낼 카드 없음"); break
-                    self.play(rest[0][0], "어쩔 수 없이 %s" % rest[0][1])
+                    # No arbitrary fallback: it used to spend the last cleanse,
+                    # unknown/grey skills and even damage ultimates before unlock.
+                    self.log("  보호 카드만 남음 → 빈 칸 닫기로 턴 종료")
+                    break
                 first = False; continue
             self.play(p[0], "%s %s" % (p[1], p[2])); first = False
 
