@@ -536,44 +536,54 @@ class Bot:
             time.sleep(1.5)
         self.snap("ale_nobubble"); log("  술통 말풍선이 30초 동안 안 보임 → 화면 확인(frames/ale_nobubble)"); return False
 
+    def gacha_banner(self):
+        return any(self.has(name) for name in ("gacha_7ds", "gacha_custom", "gacha_freetag"))
+
     def gacha_draw(self):
         """무료 1회(사용자 녹화 12-14): '1일 2회 무료' 표시(`gacha_freetag`)가 있을 때만 1회 뽑기를 누르면
         '영웅 소환을 선택해 주세요' 창 = 왼쪽 (AD)FREE (n/2), 오른쪽 다이아 3. **왼쪽 (AD)FREE만 누른다.**
         연출 중엔 오른쪽 위 SKIP, 결과 화면의 '돌아가기'(`gacha_back`)로 배너로 복귀.
         결과 화면 오른쪽 '다시 뽑기'는 다이아 3이라 절대 안 누름. 결과 화면 오른쪽 위는 코인 상점 → 결과가 보이면 SKIP 자리를 안 누름."""
         self.grab()
-        if not self.has("gacha_freetag"): return "nofree"
-        self.tap(377, 1580, "1회 뽑기 (무료 표시 확인함)")
-        if not self.wait(["gacha_adfree"], 6, dismiss=False):
-            self.snap("gacha_nopop"); log("  무료 선택 창 안 뜸 → 아무것도 안 누르고 돌아감"); return "fail"
+        # The user may leave the already-open free-choice popup on screen.
+        # Never close it and search unrelated banners before continuing.
+        if not self.has("gacha_adfree"):
+            if not self.has("gacha_freetag"): return "nofree"
+            self.tap(377, 1580, "1회 뽑기 (무료 표시 확인함)")
+            if not self.wait(["gacha_adfree"], 6, dismiss=False):
+                self.snap("gacha_nopop"); log("  무료 선택 창 안 뜸 → 아무것도 안 누르고 돌아감"); return "fail"
         self.snap("gacha_pop_free")
         self.grab()
         if not self.has("gacha_adfree"): return "fail"
         self.tap(345, 1055, "(AD)FREE 무료 뽑기")   # 다이아 버튼(오른쪽 730,1055)은 절대 안 누름
-        t0 = time.time(); last = time.time()
+        t0 = time.time()
         while time.time() - t0 < 90:
             self.check_stop(); time.sleep(1.2); self.grab()
             if self.has("gacha_back"):
                 time.sleep(1); self.grab(); self.snap("gacha_result")
                 self.tap(360, 1645, "돌아가기"); time.sleep(4); return "ok"
             if self.v.has(self.scr, "gacha_skip", mad=70):
-                self.tap(1010, 60, "SKIP"); last = time.time()
-            elif time.time() - last > 10:   # SKIP 글자가 배경에 묻혀 안 잡히는 장면(녹화 0011) → 같은 자리를 한 번
-                self.tap(1010, 60, "연출 넘기기(SKIP 자리)"); last = time.time()
+                self.tap(1010, 60, "SKIP")
+            # Unknown/result layouts must not trigger a blind top-right tap:
+            # the result screen puts its coin shop at the same position.
         self.snap("gacha_timeout"); log("  뽑기 결과 화면을 못 찾음"); return "fail"
 
     def t_gacha(self):
         """캐릭터 무료 뽑기 2회(사용자 12-13·녹화 12-14): 뽑기 → <일곱개의 대죄> 커스텀/기존 뽑기 배너 → gacha_draw() 두 번.
         '1일 2회 무료' 표시가 없으면(다 씀) 1회 뽑기 버튼(다이아 3)을 누르지 않는다."""
-        self.go_main()
-        self.tap(620, 1870, "뽑기"); time.sleep(4); self.grab()
+        self.grab()
+        if self.gacha_banner() or self.has("gacha_adfree"):
+            log("  현재 무료 뽑기 배너/선택창에서 이어 진행")
+        else:
+            self.go_main()
+            self.tap(620, 1870, "뽑기"); time.sleep(4); self.grab()
         for i in range(3):   # 들어갈 때 광고 창(아래 '오늘은 그만보기')이 뜸 → X
             if not self.has("gacha_pop"): break
             self.tap(1030, 128, "뽑기 광고 창 X"); time.sleep(2.5); self.grab()
         found = False
         for i in range(14):
             self.check_stop(); self.grab()
-            if any(self.has(name) for name in ("gacha_7ds", "gacha_custom", "gacha_freetag")):
+            if self.gacha_banner() or self.has("gacha_adfree"):
                 found = True; break
             self.tap(1040, 830, "다음 배너"); time.sleep(3)
         if not found:
@@ -581,7 +591,7 @@ class Bot:
         ok = False
         for i in range(3):
             if self.state.get("gacha_n", 0) >= 2: ok = True; break
-            if not self.wait(["gacha_7ds", "gacha_custom", "gacha_freetag"], 15, dismiss=False): self.snap("gacha_lost"); break
+            if not self.wait(["gacha_7ds", "gacha_custom", "gacha_freetag", "gacha_adfree"], 15, dismiss=False): self.snap("gacha_lost"); break
             r = self.gacha_draw()
             if r == "ok": self.done("gacha_n", self.state.get("gacha_n", 0) + 1); log("  무료 뽑기 %d/2" % self.state["gacha_n"])
             elif r == "nofree":
