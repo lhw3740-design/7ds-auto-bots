@@ -171,6 +171,21 @@ class Skoll(Bot):
         self.log("  천벌 강타 선택 실패 → 상한 해제 처리하지 않음")
         return False
 
+    def ability(self):
+        red = super().ability()
+        if red: return red
+        # The new duo's Mael tag cleanses two debuffs and has a BLUE button.
+        hit = self.find("ability_mael",1240,1380,440,700,step=4,ncc=.86)
+        if hit:
+            _,mad = self.score_at_ability(hit)
+            if mad <= 25: return hit[:2]
+        return None
+
+    def score_at_ability(self,hit):
+        from pybattle.core import compare
+        x,y=hit[:2]
+        return compare(self.scr[y-36:y+36,x-36:x+36],self.tpl["ability_mael"])
+
     def use_ability(self):
         """12-19 사용자: 마엘&에스카노르 어빌리티(라이트닝 플러리, 재사용 3턴)를 안 씀 → 빛나면 턴 처음에 누르고,
         연출이 끝난 뒤에도 그대로 빛나면(눌림이 씹힘) 한 번 더 누름. 녹화 0114: 한 번 탭으로 바로 발동."""

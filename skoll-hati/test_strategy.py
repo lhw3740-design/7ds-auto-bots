@@ -68,6 +68,14 @@ class StrategyTests(unittest.TestCase):
         b=self.bot();h=[(0,'?',3),(1,'ult','U'),(2,'donar2',3),(3,'nas2',1)]
         self.assertIsNone(b.pick(h,3,False,False))
 
+    def test_real_blue_mael_ability_and_disabled_colour(self):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1240:1380,440:700]=np.asarray(Image.open(HERE/'testdata/mael_ability.png'))
+        hit=b.ability();self.assertIsNotNone(hit)
+        self.assertLess(abs(hit[0]-540),6);self.assertLess(abs(hit[1]-1310),6)
+        b.scr*=.25
+        self.assertIsNone(b.ability())
+
     def test_real_new_team_cards_in_both_forms(self):
         b=Skoll(str(HERE))
         for file,expected in [('mael_hand',('mael1','mael2')),('escanor_hand',('escanor1','escanor2'))]:
