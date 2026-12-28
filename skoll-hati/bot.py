@@ -26,8 +26,15 @@ class Skoll(Bot):
     def load(self):
         super().load()
         from PIL import Image
-        ref = np.asarray(Image.open(os.path.join(self.here,"cards","ult_nas_live_0.png")).convert("RGB"),dtype=np.float32)
-        self.nas_ult_gray = card_feat(np.repeat(ref.mean(2,keepdims=True),3,axis=2))
+        self.gray_cards={}
+        for name,ref in self.cards:
+            # Same reduction as card_feat, retaining shape while ignoring tint.
+            rgb=ref.reshape(13,9,3)
+            gray=np.repeat(rgb.mean(2,keepdims=True),3,axis=2).ravel()
+            gray-=gray.mean();gray/=np.linalg.norm(gray)+1e-6
+            self.gray_cards[name]=gray
+        self.donar_gold_stars=np.asarray(Image.open(os.path.join(self.here,"anchors","donar_gold_stars.png")).convert("RGB"),dtype=np.float32)
+        self.blocked_donar=set()
 
     # ---- 3페이즈 필살기 게이지: 보스 레벨 원 오른쪽의 노란 점(윗줄 5 + 아랫줄) ----
     def unlock_popup(self):
@@ -83,18 +90,26 @@ class Skoll(Bot):
         except Exception as e: return "게이지 오류 %s" % e
 
     def hand(self, scr=None):
-        hand = super().hand(scr)
-        image = self.scr if scr is None else scr
-        # Nas's buff ultimate is pale/white and can be classified as generic
-        # ult/u. Recover its identity by shape; retain its availability rank.
-        # Use the actual pale ultimate art's luminance features, independently
-        # of the coloured card frame. Only inspect cards already read as ults.
-        out = []
-        for pos, name, rank in hand:
+        hand=super().hand(scr);image=self.scr if scr is None else scr
+        out=[];self.blocked_donar=set()
+        for pos,name,rank in hand:
+            x=HAND_X[pos];art=image[1700:1830,x-45:x+45]
+            feature=card_feat(np.repeat(art.mean(2,keepdims=True),3,axis=2))
             if rank in ("U","u"):
-                x = HAND_X[pos];art=image[1700:1830,x-45:x+45]
-                score = float(card_feat(np.repeat(art.mean(2,keepdims=True),3,axis=2)) @ self.nas_ult_gray)
-                if score >= .90: name = "ult_nas"
+                scores=sorted((float(feature @ ref),key) for key,ref in self.gray_cards.items() if key.startswith("ult_"))
+                if scores and scores[-1][0]>=.88 and (len(scores)==1 or scores[-1][0]-scores[-2][0]>=.04):
+                    name=scores[-1][1]
+            else:
+                # Attack-seal desaturates Donar art AND darkens gold into the
+                # bronze threshold. Identify art by shape, then verify gold stars.
+                score=float(feature @ self.gray_cards["donar2"])
+                if name=="donar2" or score>=.90:
+                    name="donar2"
+                    from pybattle.core import compare
+                    band=image[1860:1890,x-45:x+45]
+                    n,_=compare(band,self.donar_gold_stars)
+                    if rank!=3 and n>=.90:
+                        rank=3;self.blocked_donar.add(pos)
             out.append((pos,name,rank))
         return out
 
@@ -114,7 +129,7 @@ class Skoll(Bot):
 
     def candidates(self, hand, ph, lifted):
         keep = self.protected(hand,ph,lifted)
-        return [c for c in hand if c[0] not in keep and c[2] not in ("u",0)
+        return [c for c in hand if c[0] not in keep and c[0] not in getattr(self,"blocked_donar",set()) and c[2] not in ("u",0)
                 and c[1] != "?" and not ((ph in (1,2) or not lifted) and c[2] == "U")
                 and not (ph == 3 and not lifted and c[1] == "mael1")]
 
@@ -126,13 +141,13 @@ class Skoll(Bot):
             # Mael1 reduces the boss gauge: never use it while waiting for 3+3.
             return ["nas2","nas1","donar1","escanor1","roxy1","roxy2","mael2","escanor2"]
         # Two bosses must fall together after Thunderclap. Prioritize AoE.
-        return ["ult","escanor2","mael2","roxy2","escanor1","roxy1","mael1","donar2","donar1","nas1","nas2","ult_nas"]
+        return ["ult_duo","escanor2","mael2","roxy2","ult_roxy","ult_donar","ult","escanor1","roxy1","mael1","donar2","donar1","nas1","nas2","ult_nas"]
 
     def pick(self, h, ph, lifted, first):
         order = self.order(ph,lifted)
         cand = []
         for pos,name,rank in self.candidates(h,ph,lifted):
-            key = "ult_nas" if name == "ult_nas" else "ult" if rank == "U" else name
+            key = name if name.startswith("ult_") else "ult" if rank == "U" else name
             if key == "donar1" and ph in (1,2) and not first: key = "nas1"
             if name == "nas1" and ph in (1,2) and first and rank in (2,3): key = "breaknas"
             if key in order: cand.append((order.index(key),-self.rank_value((pos,name,rank)),pos,name,rank))
@@ -162,6 +177,8 @@ class Skoll(Bot):
                 return False
         gold = [c for c in hand if c[1] == "donar2" and c[2] == 3]
         if not gold: return False
+        blocked=getattr(self,"blocked_donar",set())
+        if gold[0][0] in blocked and not self.mem.get("cleanse_queued"):return False
         # When all relevant cards are active and no cleanse exists, Thunderclap
         # may still work. A rank-0 sealed attack is never used as a gold card.
         if self.play(gold[0][0],"3성 천벌 강타 → 정화 뒤 두 적 게이지 3칸 감소"):
@@ -212,7 +229,7 @@ class Skoll(Bot):
         self.grab()
         first = "c" not in self.slots()
         if first: self.mem["cleanse_queued"] = False
-        self.use_ability()
+        if first:self.use_ability()
         for _ in range(8):
             self.grab()
             if not self.my_turn() or self.phase() != ph: break
@@ -258,7 +275,10 @@ class Skoll(Bot):
                     self.log("  보호 카드만 남음 → 빈 칸 닫기로 턴 종료")
                     break
                 first = False; continue
-            self.play(p[0], "%s %s" % (p[1], p[2])); first = False
+            if self.play(p[0], "%s %s" % (p[1], p[2])):
+                if ph==3 and not lifted and p[1] in ("nas2","ult_nas"):
+                    self.mem["cleanse_queued"]=True
+            first = False
 
 
 if __name__ == "__main__":

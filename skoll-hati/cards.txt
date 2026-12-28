@@ -11,3 +11,7 @@ mael2 live 0 # 찬란한 심판(전체)
 escanor1 live 0 # 성검 에스카노르(단일)
 escanor2 live 0 # 성퇴 에스카노르(전체)
 ult_nas live 0 # 나시엔스 파워드 도핑(정화·디버프 면역)
+ult_duo live 0 # 마엘&에스카노르 공용 합기(전체)
+ult_donar live 0 # 도나르 단일 필살기
+ult_roxy live 0 # 록시 단일 필살기(회색 실제 조각, 식별용)
+donar2 livegray 0 # 공격 불가로 어두워진 천벌 강타 실제 카드

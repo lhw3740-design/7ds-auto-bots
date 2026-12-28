@@ -68,6 +68,25 @@ class StrategyTests(unittest.TestCase):
         b=self.bot();h=[(0,'?',3),(1,'ult','U'),(2,'donar2',3),(3,'nas2',1)]
         self.assertIsNone(b.pick(h,3,False,False))
 
+    def test_actual_attack_sealed_gold_and_support_ultimate_are_identified(self):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1630:1900]=np.asarray(Image.open(HERE/'testdata/blocked_donar_hand.png'))
+        h=b.hand()
+        self.assertIn((6,'donar2',3),h);self.assertIn(6,b.blocked_donar)
+        self.assertIn((2,'ult_nas','U'),h);self.assertIn((1,'ult_duo','U'),h)
+        self.assertEqual(b.cleanse_card(h),(2,'ult_nas','U'))
+
+    def test_attack_sealed_gold_requires_queued_cleanse_before_selection(self):
+        b=self.bot();b.blocked_donar={1}
+        self.assertFalse(b.unlock_step([(1,'donar2',3)],[3,3]));b.play.assert_not_called()
+        self.assertTrue(b.unlock_step([(0,'nas2',2),(1,'donar2',3)],[3,3]))
+        self.assertTrue(b.unlock_step([(1,'donar2',3)],[3,3]))
+        self.assertEqual([x.args[0] for x in b.play.call_args_list],[0,1])
+
+    def test_duo_aoe_ultimate_is_prioritized_after_unlock(self):
+        b=self.bot();h=[(0,'ult_donar','U'),(1,'ult_roxy','U'),(2,'ult_duo','U')]
+        self.assertEqual(b.pick(h,3,True,True),(2,'ult_duo','U'))
+
     def test_real_blue_mael_ability_and_disabled_colour(self):
         b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
         b.scr[1240:1380,440:700]=np.asarray(Image.open(HERE/'testdata/mael_ability.png'))
