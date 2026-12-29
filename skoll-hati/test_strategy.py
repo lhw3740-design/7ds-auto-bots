@@ -178,6 +178,28 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(b.pick(h,3,True,False),(1,'ult_duo','u'))
         self.assertIsNone(b.finish_cleanse_needed(h))
 
+    def test_rank_one_misread_still_queues_nasiens_ultimate_before_donar(self):
+        b=self.bot();h=[(0,'ult_nas','U'),(6,'donar2',1)]
+        self.assertTrue(b.unlock_step(h,[5,3]))
+        b.play.assert_called_once_with(0,'P3 정화 먼저: ult_nas')
+        self.assertTrue(b.mem['thunderclap_pending'])
+        self.assertTrue(b.unlock_step([(6,'donar2',3)],[5,3]))
+        self.assertEqual([c.args[0] for c in b.play.call_args_list],[0,6])
+
+    def test_current_dark_and_cracked_gold_are_not_rank_one_or_zero(self):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        for file in ('dark_gold_current','released_gold_current'):
+            b.scr[1630:1900]=np.asarray(Image.open(HERE/'testdata'/(file+'.png')))
+            self.assertIn((6,'donar2',3),b.hand())
+
+    def test_ready_cleanse_blocks_slot_closing_before_rank_is_readable(self):
+        b=self.bot();b.phase=Mock(return_value=3);b.mem={'g_turn':[5,3]}
+        b.hand=Mock(return_value=[(0,'ult_nas','U'),(6,'donar2',1)])
+        b.tap=Mock();b.move=Mock()
+        for recovery in (b.fill_rest,b.unstick):
+            with self.assertRaises(module.Stop):recovery()
+        b.tap.assert_not_called();b.move.assert_not_called()
+
     def test_actual_boss_visibility_replaces_three_turn_assumption(self):
         b=self.bot();b.give_up=Mock();b.find=Mock(return_value=(198,578,.99));b.mem={'lift_turns':3}
         self.assertTrue(b.check_finish_progress());b.give_up.assert_not_called()

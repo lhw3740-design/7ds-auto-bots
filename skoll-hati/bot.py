@@ -36,7 +36,7 @@ class Skoll(Bot):
         self.donar_gold_stars=np.asarray(Image.open(os.path.join(self.here,"anchors","donar_gold_stars.png")).convert("RGB"),dtype=np.float32)
         self.donar_sealed_refs = [np.asarray(Image.open(os.path.join(self.here,"anchors",n+".png")).convert("RGB"),dtype=np.float32)
                                   for n in ("donar_sealed","donar_cracked")]
-        self.donar_gold_refs = [self.donar_gold_stars] + [np.asarray(Image.open(os.path.join(self.here,"anchors",n+"_gold_stars.png")).convert("RGB"),dtype=np.float32) for n in ("donar_sealed","donar_cracked")]
+        self.donar_gold_refs = [self.donar_gold_stars] + [np.asarray(Image.open(os.path.join(self.here,"anchors",n+"_gold_stars.png")).convert("RGB"),dtype=np.float32) for n in ("donar_sealed","donar_cracked","donar_dark","donar_released")]
         self.blocked_donar=set()
 
     # ---- 3페이즈 필살기 게이지: 보스 레벨 원 오른쪽의 노란 점(윗줄 5 + 아랫줄) ----
@@ -174,9 +174,15 @@ class Skoll(Bot):
         time.sleep(1.5); self.grab()
         return self.slots().count("c") > before or not self.my_turn()
 
+    def ready_cleanse(self):
+        g=self.mem.get("g_turn",[])
+        return (self.phase()==3 and not self.mem.get("lifted") and len(g)==2
+                and all(x is not None and x>=3 for x in g)
+                and self.cleanse_card(self.hand()) is not None)
+
     def fill_rest(self):
         # Even inherited recovery must not close a slot reserved for Thunderclap.
-        if self.mem.get("thunderclap_pending"):
+        if self.mem.get("thunderclap_pending") or self.ready_cleanse():
             self.snap("p3_pending_before_fill")
             self.log("  정화 뒤 천벌 강타 미확인 → 남은 칸을 소모하지 않고 중지")
             raise Stop()
@@ -184,7 +190,7 @@ class Skoll(Bot):
         return super().fill_rest()
 
     def unstick(self):
-        if self.mem.get("thunderclap_pending"):
+        if self.mem.get("thunderclap_pending") or self.ready_cleanse():
             self.snap("p3_pending_before_unstick")
             raise Stop()
         self.grab()
@@ -271,9 +277,9 @@ class Skoll(Bot):
     def unlock_step(self, hand, gauges):
         """Queue cleanse before Thunderclap. Return True only if a card was queued."""
         if len(gauges) != 2 or any(g is None or g < 3 for g in gauges): return False
-        # A grey Donar card can conceal its rank until cleanse is queued. Permit
-        # the cleanse first, then re-read; never claim an unverified gold card.
-        if not any(c[1] == "donar2" and c[2] in (0,3) for c in hand): return False
+        # Sealed GOLD can read as bronze 1, not just rank 0. Queue the real
+        # cleanse before requiring a gold reading; the cracked card is verified
+        # afterwards. Never fall back to moving/closing while this is pending.
         if not self.mem.get("cleanse_queued"):
             cleanse = self.cleanse_card(hand)
             if cleanse:
