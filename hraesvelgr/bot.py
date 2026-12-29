@@ -37,6 +37,10 @@ class Hraes(Bot):
     NODE = (700, 725); REGISTER = (540, 1610); START = (552, 1830); RESULT_OK = (527, 1774)
     POTION_USE = (541, 1448); POTION_CLOSE = (891, 590)
 
+    def unlock_popup(self):
+        # Current Normal dialog spends the owned weekly challenge opportunity.
+        return super().unlock_popup() or self.has("weekly_unlock")
+
     def usable(self, h):
         return [x for x in h if x[2] not in ("u", 0)]
 
