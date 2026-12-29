@@ -10,7 +10,7 @@ P3: 받는 피해 억제(상한) → 스콜·하티 필살기 게이지가 둘 �
 import os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from pybattle.core import Bot, Stop, adb, compare, card_feat, HAND_X
+from pybattle.core import Bot, Stop, adb, compare, card_feat, HAND_X, SLOT_X
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGET = {1: (740, 760), 2: (279, 770)}     # 녹화에서 사용자가 누른 보스 위치(P1 오른쪽 하티, P2 왼쪽 스콜)
@@ -92,6 +92,36 @@ class Skoll(Bot):
         try: return "게이지=%s" % (self.gauges(1),)
         except Exception as e: return "게이지 오류 %s" % e
 
+    def move_prompt(self, scr=None):
+        image=self.scr if scr is None else scr
+        n,m=self.score("need_move_air",image)
+        return n>=.80 and m<=32
+
+    def has(self, name, scr=None):
+        if name == "need_move" and self.move_prompt(scr): return True
+        return super().has(name,scr)
+
+    def _slot_read(self, scr, xs):
+        slots=list(super()._slot_read(scr,xs))
+        if self.move_prompt(scr):
+            # New prompt lights the frame and overlays text on the lower half.
+            # Inspect the dark card-back above the letters, not the whole slot.
+            for i,x in enumerate(xs):
+                top=scr[1405:1445,x+12:x+88]
+                if top.mean()<115 and top.std()<25: slots[i]="e"
+        return "".join(slots)
+
+    def allied_hp_visible(self, scr=None):
+        image=self.scr if scr is None else scr
+        area=image[900:1150,:]
+        green=(area[...,1]>130)&(area[...,1]>1.3*area[...,0])&(area[...,1]>1.5*area[...,2])
+        # Attack cinematics can leave an empty action row on screen, but hide
+        # allied HP bars. Require a long horizontal HP band as well as slots.
+        return green.sum()>1000 and green.sum(axis=1).max()>120
+
+    def my_turn(self, scr=None):
+        return self.allied_hp_visible(scr) and super().my_turn(scr)
+
     def hand(self, scr=None):
         hand=super().hand(scr);image=self.scr if scr is None else scr
         out=[];self.blocked_donar=set()
@@ -156,7 +186,21 @@ class Skoll(Bot):
         if self.mem.get("thunderclap_pending"):
             self.snap("p3_pending_before_unstick")
             raise Stop()
-        return super().unstick()
+        self.grab()
+        if not self.move_prompt(): return super().unstick()
+        ph=self.phase();slots=self.slots()
+        xs={4:SLOT_X,3:self.SLOT_X3,2:self.SLOT_X2,1:self.SLOT_X1}[len(slots)]
+        empty=[xs[i]+50 for i,c in enumerate(slots) if c=="e"]
+        self.log("  새 슬롯 안내 확인 → 확인된 빈 칸 %d개 닫기" % len(empty))
+        self.snap("close_prompt_before")
+        # The text disappears after the first X; finish the initially verified
+        # empty slots, without dragging cards or guessing a different layout.
+        for x in empty:
+            self.grab()
+            if self.phase()!=ph or self.result_screen(): break
+            self.tap(x,1480,"안내 화면의 빈 칸 닫기")
+            time.sleep(.8)
+        self.grab();self.snap("close_prompt_after")
 
     @staticmethod
     def rank_value(card):
@@ -170,13 +214,31 @@ class Skoll(Bot):
                 cards = [c for c in hand if c[1] == name]
                 if cards: keep.add(max(cards,key=self.rank_value)[0])
             keep.update(c[0] for c in hand if c[1] == "ult_nas")
+            if ph in (2,3):
+                aoe=[c for c in hand if c[1] in ("escanor2","mael2","roxy2")]
+                if aoe: keep.add(max(aoe,key=lambda c:(self.rank_value(c),c[1]!="roxy2"))[0])
         return keep
 
+    AOE = {"ult_duo","escanor2","mael2","roxy2","donar2"}
+    SUPPORT = {"nas2","ult_nas"}
+
     def candidates(self, hand, ph, lifted):
-        keep = self.protected(hand,ph,lifted)
-        return [c for c in hand if c[0] not in keep and c[0] not in getattr(self,"blocked_donar",set()) and c[2] not in ("u",0)
-                and c[1] != "?" and not ((ph in (1,2) or not lifted) and c[2] == "U")
-                and not (ph == 3 and not lifted and c[1] == "mael1")]
+        keep=self.protected(hand,ph,lifted)
+        out=[]
+        for c in hand:
+            pos,name,rank=c
+            cleansed=ph==3 and self.mem.get("cleanse_queued",False)
+            if pos in keep or name=="?": continue
+            if pos in getattr(self,"blocked_donar",set()) and not cleansed: continue
+            if rank in ("u",0) and not (lifted and cleansed and name in self.AOE): continue
+            if ((ph in (1,2) or not lifted) and rank=="U"): continue
+            if ph==3:
+                # Both wolves must survive until the finishing AoEs. A single
+                # target ultimate/normal was killing one and trapping the other.
+                allowed=(self.AOE|self.SUPPORT) if lifted else {"escanor2","mael2","roxy2","nas2"}
+                if name not in allowed: continue
+            out.append(c)
+        return out
 
     def order(self, ph, lifted):
         if ph in (1,2):
@@ -184,9 +246,9 @@ class Skoll(Bot):
                     "escanor2","mael2","roxy2","donar2","nas1","nas2"]
         if not lifted:
             # Mael1 reduces the boss gauge: never use it while waiting for 3+3.
-            return ["nas2","nas1","donar1","escanor1","roxy1","roxy2","mael2","escanor2"]
+            return ["nas2","escanor2","mael2","roxy2"]
         # Two bosses must fall together after Thunderclap. Prioritize AoE.
-        return ["ult_duo","escanor2","mael2","roxy2","ult_roxy","ult_donar","ult","escanor1","roxy1","mael1","donar2","donar1","nas1","nas2","ult_nas"]
+        return ["ult_duo","escanor2","mael2","roxy2","donar2","ult_nas","nas2"]
 
     def pick(self, h, ph, lifted, first):
         order = self.order(ph,lifted)
@@ -236,38 +298,56 @@ class Skoll(Bot):
         return False
 
     def ability(self):
-        red = super().ability()
-        if red: return red
-        # The new duo's Mael tag cleanses two debuffs and has a BLUE button.
-        hit = self.find("ability_mael",1240,1380,440,700,step=4,ncc=.86)
-        if hit:
-            _,mad = self.score_at_ability(hit)
-            if mad <= 25: return hit[:2]
+        # Match the actual icon and its colour. Red damage effects during a tag
+        # animation used to trigger a second tap at an arbitrary location.
+        for name in ("ability_escanor","ability_mael"):
+            hit=self.find(name,1240,1380,440,700,step=4,ncc=.86)
+            if hit and self.score_at_ability(hit,name)[1]<=25: return hit[:2]
         return None
 
-    def score_at_ability(self,hit):
-        from pybattle.core import compare
+    def score_at_ability(self,hit,name="ability_mael"):
         x,y=hit[:2]
-        return compare(self.scr[y-36:y+36,x-36:x+36],self.tpl["ability_mael"])
+        return compare(self.scr[y-36:y+36,x-36:x+36],self.tpl[name])
 
     def use_ability(self):
-        """12-19 사용자: 마엘&에스카노르 어빌리티(라이트닝 플러리, 재사용 3턴)를 안 씀 → 빛나면 턴 처음에 누르고,
-        연출이 끝난 뒤에도 그대로 빛나면(눌림이 씹힘) 한 번 더 누름. 녹화 0114: 한 번 탭으로 바로 발동."""
-        for k in range(2):
+        """Use a real ready tag button once, then await its full animation."""
+        self.grab();ab=self.ability()
+        if not ab: return
+        self.tap(*ab,"마엘&에스카노르 어빌리티")
+        time.sleep(2.5);stable=0
+        deadline=time.monotonic()+25
+        while time.monotonic()<deadline:
             self.grab()
-            ab = self.ability()
-            if not ab:
-                if k: self.log("  어빌리티 발동 확인(빛 꺼짐)")
-                return
-            self.tap(ab[0], ab[1], "마엘&에스카노르 어빌리티" + (" (다시)" if k else ""))
-            t0 = time.time()
-            time.sleep(2.5)
-            while time.time() - t0 < 10:
-                self.grab()
-                if self.my_turn(): break
-                time.sleep(0.7)
-        self.grab()
-        if self.ability(): self.snap("ability_still_lit"); self.log("  어빌리티가 아직 빛남(발동 안 됨?)")
+            if self.result_screen() or self.move_prompt(): return
+            if self.my_turn() and self.ability() is None:
+                stable+=1
+                if stable>=3:
+                    self.log("  어빌리티 연출 종료·손패 입력 가능 확인")
+                    return
+            else: stable=0
+            time.sleep(.6)
+        self.snap("ability_wait_unsettled")
+        self.log("  어빌리티 뒤 화면 미안정 → 다음 화면 판독에서 재확인")
+
+    def finish_cleanse_needed(self, hand):
+        if self.mem.get("cleanse_queued"): return None
+        if any(c[1] in self.AOE and (c[2] in (0,"u") or c[0] in self.blocked_donar) for c in hand):
+            return self.cleanse_card(hand)
+        return None
+
+    def check_finish_progress(self):
+        """Count only real turn starts, before an ability can hide boss HUDs."""
+        self.mem["lift_turns"]=self.mem.get("lift_turns",0)+1
+        visible=sum(self.find(n,528,628,cx-60,cx+60,step=2,ncc=.7) is not None
+                    for n,cx in (("badge_l",198),("badge_r",598)))
+        self.mem["one_boss_turns"]=self.mem.get("one_boss_turns",0)+1 if visible==1 else 0
+        if self.mem["one_boss_turns"]>=2:
+            self.give_up("상한 해제 뒤 보스 한 마리만 남은 상태를 실제 2턴 연속 확인")
+            return False
+        if self.mem["lift_turns"]>8:
+            self.give_up("상한 해제 뒤 실제 8턴 동안 마무리 못 함")
+            return False
+        return True
 
     def turn(self, ph):
         lifted = self.mem.get("lifted", False)
@@ -278,17 +358,12 @@ class Skoll(Bot):
         if first:
             self.mem["cleanse_queued"] = False
             self.mem.pop("thunderclap_pending",None)
+        if first and ph==3 and lifted and not self.check_finish_progress(): return
         if first:self.use_ability()
         for _ in range(8):
             self.grab()
             if not self.my_turn() or self.phase() != ph: break
             h = self.hand()
-            if ph == 3 and lifted and first:
-                # 12-19 4차 1판: 해제 뒤 스콜만 쓰러지고 하티가 남아 30턴 정체(상한 해제는 2턴짜리 버프, 한쪽이 죽으면 다시 못 품)
-                # → 해제 뒤 3턴이 지나도 3페이즈면 포기하고 다시 시작(사용자: 하나가 죽으면 다시 시작이 빠름)
-                self.mem["lift_turns"] = self.mem.get("lift_turns", 0) + 1
-                if self.mem["lift_turns"] > 3:
-                    self.give_up("상한 해제 뒤 3턴이 지나도 3페이즈(보스 하나만 남아 정체)"); return
             if ph == 3 and not lifted:
                 # 게이지는 턴 첫 화면에서만 읽음(카드를 놓으면 화면이 확대돼 점 위치가 어긋남 — 12-19 실전 0/4 오락가락)
                 g = self.read_gauges() if first else self.mem.get("g_turn", [None, None])
@@ -328,7 +403,8 @@ class Skoll(Bot):
                     raise Stop()
                 lifted=True;first=False
                 continue
-            p = self.pick(h, ph, lifted, first)
+            cleanse=self.finish_cleanse_needed(h) if ph==3 and lifted else None
+            p=cleanse or self.pick(h, ph, lifted, first)
             if p is None:
                 if not self.move("낼 카드 없음 → 카드 옮기기"):
                     # No arbitrary fallback: it used to spend the last cleanse,
@@ -337,7 +413,7 @@ class Skoll(Bot):
                     break
                 first = False; continue
             if self.play(p[0], "%s %s" % (p[1], p[2])):
-                if ph==3 and not lifted and p[1] in ("nas2","ult_nas"):
+                if ph==3 and p[1] in ("nas2","ult_nas"):
                     self.mem["cleanse_queued"]=True
             first = False
 

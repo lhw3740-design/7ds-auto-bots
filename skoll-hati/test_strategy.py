@@ -20,7 +20,7 @@ class StrategyTests(unittest.TestCase):
         for phase in (1,2,3):
             b=self.bot();h=[(0,'nas2',3),(1,'donar2',3),(2,'ult_nas','U'),(3,'roxy1',1)]
             self.assertEqual(b.protected(h,phase,False),{0,1,2})
-            self.assertEqual(b.pick(h,phase,False,True),(3,'roxy1',1))
+            self.assertEqual(b.pick(h,phase,False,True),(3,'roxy1',1) if phase in (1,2) else None)
             self.assertIsNone(b.pick(h[:3],phase,False,True))
 
     def test_duplicate_heal_and_donar_may_be_used_without_spending_reserved_copy(self):
@@ -31,7 +31,7 @@ class StrategyTests(unittest.TestCase):
     def test_mael_gauge_reduction_never_delays_phase_three_unlock(self):
         b=self.bot()
         self.assertIsNone(b.pick([(0,'mael1',3),(1,'donar2',3)],3,False,True))
-        self.assertEqual(b.pick([(0,'mael1',3)],3,True,True),(0,'mael1',3))
+        self.assertIsNone(b.pick([(0,'mael1',3)],3,True,True))
 
     def test_ultimate_cleanse_is_preferred_but_disabled_ultimate_is_not_selected(self):
         b=self.bot();h=[(0,'nas2',2),(1,'ult_nas','U')]
@@ -123,6 +123,63 @@ class StrategyTests(unittest.TestCase):
     def test_duo_aoe_ultimate_is_prioritized_after_unlock(self):
         b=self.bot();h=[(0,'ult_donar','U'),(1,'ult_roxy','U'),(2,'ult_duo','U')]
         self.assertEqual(b.pick(h,3,True,True),(2,'ult_duo','U'))
+
+    def scene(self, name, phase=2):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[900:1600]=np.asarray(Image.open(HERE/'testdata'/(name+'.png')))
+        _,x,y,w,h=b.anchors['phase%d'%phase]
+        b.scr[y:y+h,x:x+w]=b.tpl['phase%d'%phase]
+        return b
+
+    def test_bright_prompt_is_four_empty_slots_on_both_real_backgrounds(self):
+        for name in ('prompt_bright','prompt_other'):
+            b=self.scene(name)
+            self.assertTrue(b.has('need_move'))
+            self.assertEqual(b.slots(),'eeee')
+            self.assertTrue(b.my_turn())
+
+    def test_prompt_closes_only_verified_empty_slots_without_swiping(self):
+        b=self.scene('prompt_bright');b.grab=Mock();b.snap=Mock();b.log=Mock();b.tap=Mock();b.move=Mock()
+        b.result_screen=Mock(return_value=None)
+        with patch.object(module.time,'sleep'):b.unstick()
+        self.assertEqual([c.args[:2] for c in b.tap.call_args_list],[(340,1480),(470,1480),(605,1480),(740,1480)])
+        b.move.assert_not_called()
+
+    def test_ability_attack_is_not_a_turn_or_another_red_button(self):
+        b=self.scene('ability_damage',3)
+        self.assertFalse(b.has('need_move'));self.assertFalse(b.my_turn())
+        self.assertIsNone(b.ability())
+        b=self.scene('one_boss_remaining',3)
+        self.assertFalse(b.has('need_move'));self.assertTrue(b.my_turn())
+
+    def test_actual_red_ability_and_disabled_colour(self):
+        b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1240:1380,440:700]=np.asarray(Image.open(HERE/'testdata/escanor_ability.png'))
+        hit=b.ability();self.assertIsNotNone(hit)
+        self.assertLess(abs(hit[0]-540),6);self.assertLess(abs(hit[1]-1320),6)
+        b.scr*=.25;self.assertIsNone(b.ability())
+
+    def test_strong_aoe_is_saved_for_unlock_instead_of_single_target_finisher(self):
+        b=self.bot();h=[(0,'donar2',3),(1,'nas2',3),(2,'mael2',3),(3,'roxy2',1),(4,'ult_duo','U'),(5,'ult_donar','U')]
+        for phase in (2,3):self.assertIn(2,b.protected(h,phase,False))
+        self.assertEqual(b.pick(h,3,False,True),(3,'roxy2',1))
+        for name in ('ult_donar','ult_roxy','ult','escanor1','mael1','roxy1','donar1','nas1'):
+            self.assertIsNone(b.pick([(0,name,'U' if name.startswith('ult') else 3)],3,True,True))
+
+    def test_post_unlock_cleanse_makes_identified_dark_aoe_selectable(self):
+        b=self.bot();b.blocked_donar=set();h=[(0,'escanor2',0),(1,'ult_duo','u'),(2,'nas2',3)]
+        self.assertEqual(b.finish_cleanse_needed(h),(2,'nas2',3))
+        self.assertEqual(b.pick(h,3,True,True),(2,'nas2',3))
+        b.mem['cleanse_queued']=True
+        self.assertEqual(b.pick(h,3,True,False),(1,'ult_duo','u'))
+        self.assertIsNone(b.finish_cleanse_needed(h))
+
+    def test_actual_boss_visibility_replaces_three_turn_assumption(self):
+        b=self.bot();b.give_up=Mock();b.find=Mock(return_value=(198,578,.99));b.mem={'lift_turns':3}
+        self.assertTrue(b.check_finish_progress());b.give_up.assert_not_called()
+        b.find=Mock(side_effect=lambda name,*a,**k:(198,578,.99) if name=='badge_l' else None)
+        self.assertTrue(b.check_finish_progress())
+        self.assertFalse(b.check_finish_progress());b.give_up.assert_called_once()
 
     def test_real_blue_mael_ability_and_disabled_colour(self):
         b=Skoll(str(HERE));b.scr=np.zeros((1920,1080,3),np.float32)

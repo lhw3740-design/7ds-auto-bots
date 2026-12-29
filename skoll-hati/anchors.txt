@@ -18,3 +18,7 @@ defeat      ../pybattle/ref/defeat  300 360 480 110   # FAILED(마수에게 패�
 
 # 2026-12-29 새 듀오 마엘 형태의 파란 천광의 강림 버튼(실기)
 ability_mael live_mael_ability 504 1274 72 72
+
+# BlueStacks Air: changed close-slot prompt and actual red tag icon
+need_move_air live_prompt 150 1458 260 42
+ability_escanor live_red_ability 504 1284 72 72
