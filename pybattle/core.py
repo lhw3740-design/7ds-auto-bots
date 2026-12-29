@@ -50,6 +50,7 @@ def card_feat(art):
 class Bot:
     """보스별 봇은 이걸 상속해 turn(phase)만 채운다."""
     NAME = "boss"
+    STOP_AFTER_LOSSES = 3  # None: keep the requested bounded attempt count despite losses
     LOOSE = {}          # 앵커별 NCC 기준(기본 0.80)
     LOOSE_MAD = {}      # 앵커별 색 차이 기준(기본 32)
 
@@ -533,8 +534,9 @@ class Bot:
     def run(self, n):
         wins = losses = 0
         streak = self.initial_streak()
-        if streak >= 3:
-            self.log("이전 기록 3연패 → 입장 중지")
+        limit = self.STOP_AFTER_LOSSES
+        if limit and streak >= limit:
+            self.log("이전 기록 %d연패 → 입장 중지" % limit)
             return wins, losses
         self.log("==== %s 봇 시작: %d회 ====" % (self.NAME, n))
         try:
@@ -555,7 +557,7 @@ class Bot:
                     self.record(r)
                 if r == "stuck": break
                 if not self.after(): self.log("  결과 뒤 목록으로 못 돌아옴"); break
-                if streak >= 3: self.log("3번 연속 실패 → 멈춤"); break
+                if limit and streak >= limit: self.log("%d번 연속 실패 → 멈춤" % limit); break
         except Stop:
             self.log("멈춤")
         self.log("==== 끝: 승 %d 패 %d ====" % (wins, losses))

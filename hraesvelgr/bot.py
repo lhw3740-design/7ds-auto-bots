@@ -31,6 +31,7 @@ def who(name):
 
 class Hraes(Bot):
     NAME = "흐레스벨그"
+    STOP_AFTER_LOSSES = None  # 사용자 2026-12-29: 연패로 종료하지 않고 지정 횟수까지
     LOOSE = {"need_move": 0.6, "phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "phase4": 0.7, "sleep": 0.6, "victory": 0.6}
     LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "phase4": 45, "victory": 60}
     NODE = (700, 725); REGISTER = (540, 1610); START = (552, 1830); RESULT_OK = (527, 1774)

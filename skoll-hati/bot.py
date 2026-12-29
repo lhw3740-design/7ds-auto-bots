@@ -18,6 +18,7 @@ TARGET = {1: (740, 760), 2: (279, 770)}     # 녹화에서 사용자가 누른 �
 
 class Skoll(Bot):
     NAME = "스콜과 하티"
+    STOP_AFTER_LOSSES = None  # 사용자 2026-12-29: 연패로 종료하지 않고 지정 횟수까지
     LOOSE = {"need_move": 0.6, "phase1": 0.7, "phase2": 0.7, "phase3": 0.7, "sleep": 0.6, "victory": 0.6}
     LOOSE_MAD = {"sleep": 70, "phase1": 45, "phase2": 45, "phase3": 45, "victory": 60}
     NODE = (700, 725); REGISTER = (540, 1610); START = (548, 1830); RESULT_OK = (465, 1794)
