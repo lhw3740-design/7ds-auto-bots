@@ -104,7 +104,7 @@ class StrategyTests(unittest.TestCase):
     def test_pending_unlock_cannot_fall_through_to_moves_or_slot_closing(self):
         b=self.bot();b.mem={'thunderclap_pending':True,'g_turn':[3,4],'cleanse_queued':True}
         b.grab=Mock();b.my_turn=Mock(return_value=True);b.phase=Mock(return_value=3)
-        b.slots=Mock(return_value='ceee');b.hand=Mock(return_value=[])
+        b.slots=Mock(return_value='ceee');b.hand=Mock(return_value=[]);b.move_prompt=Mock(return_value=False)
         b.pick=Mock();b.move=Mock();b.tap=Mock()
         with patch.object(module.time,'sleep'):
             with self.assertRaises(module.Stop):b.turn(3)
@@ -144,6 +144,10 @@ class StrategyTests(unittest.TestCase):
         with patch.object(module.time,'sleep'):b.unstick()
         self.assertEqual([c.args[:2] for c in b.tap.call_args_list],[(340,1480),(470,1480),(605,1480),(740,1480)])
         b.move.assert_not_called()
+
+    def test_prompt_after_ability_routes_straight_to_closing(self):
+        b=self.scene('prompt_bright');b.unstick=Mock();b.move=Mock()
+        b.fill_rest();b.unstick.assert_called_once();b.move.assert_not_called()
 
     def test_ability_attack_is_not_a_turn_or_another_red_button(self):
         b=self.scene('ability_damage',3)

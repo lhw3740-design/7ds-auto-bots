@@ -180,6 +180,7 @@ class Skoll(Bot):
             self.snap("p3_pending_before_fill")
             self.log("  정화 뒤 천벌 강타 미확인 → 남은 칸을 소모하지 않고 중지")
             raise Stop()
+        if self.move_prompt(): return self.unstick()
         return super().fill_rest()
 
     def unstick(self):
@@ -362,7 +363,7 @@ class Skoll(Bot):
         if first:self.use_ability()
         for _ in range(8):
             self.grab()
-            if not self.my_turn() or self.phase() != ph: break
+            if not self.my_turn() or self.phase() != ph or self.move_prompt(): break
             h = self.hand()
             if ph == 3 and not lifted:
                 # 게이지는 턴 첫 화면에서만 읽음(카드를 놓으면 화면이 확대돼 점 위치가 어긋남 — 12-19 실전 0/4 오락가락)
