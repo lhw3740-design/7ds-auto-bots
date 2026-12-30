@@ -221,7 +221,7 @@ class Relic(Device):
 
     def enhancement_stats(self):
         image=self.image()
-        for scale in (4,5):
+        for scale in (3,2,4,5):
             cols=ocr([image.crop(b).resize(((b[2]-b[0])*scale,(b[3]-b[1])*scale))
                       for b in ((555,1320,690,1500),(730,1320,870,1500))])
             values=[int(r['text'].replace(',','')) for rs in cols for r in rs
@@ -275,11 +275,13 @@ class Relic(Device):
         name=report.relic_key(texts(self.read((300,1010,825,1100),3)))
         if name!=before.get('relic') or len(before.get('stats',[]))!=6:return False
         image=self.image()
-        cols=ocr([image.crop(b).resize(((b[2]-b[0])*3,(b[3]-b[1])*3))
-                  for b in ((380,1200,560,1510),(715,1200,920,1510))])
-        values=[int(r['text'].replace(',','')) for rs in cols for r in rs
-                if r['confidence']>=.9 and re.fullmatch(r'\d[\d,]*',r['text'])]
-        return len(values)==6 and sorted(values)==sorted(before['stats'])
+        for scale in (3,2,4,5):
+            cols=ocr([image.crop(b).resize(((b[2]-b[0])*scale,(b[3]-b[1])*scale))
+                      for b in ((380,1200,560,1510),(715,1200,920,1510))])
+            values=[int(r['text'].replace(',','')) for rs in cols for r in rs
+                    if r['confidence']>=.9 and re.fullmatch(r'\d[\d,]*',r['text'])]
+            if len(values)==6 and sorted(values)==sorted(before['stats']):return True
+        return False
 
     def finish_upgrade(self,before,hero,stage):
         # This function never taps the price button. It is also used to recover

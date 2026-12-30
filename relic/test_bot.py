@@ -20,6 +20,12 @@ class RelicTests(unittest.TestCase):
         b.scr[1320:1500,555:870]=np.asarray(Image.open(Path(__file__).parent/'fixtures/gilthunder_stats.png'))
         self.assertEqual(b.enhancement_stats(),[480,700,2300,640,900,3200])
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_stat_ocr_retries_when_numeric_art_is_read_as_currency(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1320:1500,555:870]=np.asarray(Image.open(Path(__file__).parent/'fixtures/donar_stats.png'))
+        self.assertEqual(b.enhancement_stats(),[510,350,3550,590,850,3650])
+
     def test_purple_background_does_not_win_over_real_stage_rings(self):
         b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
         b.scr[970:1080]=np.asarray(Image.open(Path(__file__).parent/'fixtures/king_stage_icons.png'))
