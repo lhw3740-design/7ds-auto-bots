@@ -154,6 +154,13 @@ class Relic(Device):
         if self.page() not in ('relic','unowned'):self.ensure('relic')
         return True
 
+    def relic_identity(self):
+        for scale in (3,4,2):
+            name=norm(texts(self.read((350,1350,825,1435),scale)))
+            if len(name)>=3:return name
+        self.refresh(.7)
+        return norm(texts(self.read((300,1365,850,1430),4)))
+
     def stages_on_display(self):
         # Enhancement icons occur on the owned relic's side, left or right.
         # Their ornamental ring is independent of the central rank/lock icon.
@@ -245,7 +252,7 @@ class Relic(Device):
         for side,x in (("ordinary",180),("ancient",880)):
             self.tap(x,780,"성물 정보 선택: "+side);self.refresh(1.5)
             p=self.page()
-            title=norm(texts(self.read((350,1350,825,1435))))
+            title=self.relic_identity()
             self.context={'hero':hero,'side':side,'relic':title or None}
             if p=='unowned':
                 self.event('unowned_relic',hero=hero,side=side,relic=title or None,screenshot=self.snap('unowned'));continue

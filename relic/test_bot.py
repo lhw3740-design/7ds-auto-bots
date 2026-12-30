@@ -8,6 +8,12 @@ spec=importlib.util.spec_from_file_location('relic_bot',Path(__file__).with_name
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class RelicTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_actual_relic_title_requires_larger_ocr(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1350:1435,350:825]=np.asarray(Image.open(Path(__file__).parent/'fixtures/meliodas_relic_title.png'))
+        self.assertEqual(b.relic_identity(),'파프니르의마도갑')
+
     def test_material_ratios_never_guess_unknown_digits(self):
         self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
         for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],
@@ -78,6 +84,17 @@ class RelicTests(unittest.TestCase):
         b,state=self.fake();b.page=Mock(return_value='unknown')
         with self.assertRaises(m.Stop):b.upgrade('hero',1)
         b.tap.assert_called_once();self.assertEqual(b.spent,0)
+
+    def test_resume_keeps_completed_heroes_and_runs_only_unfinished(self):
+        b=m.Relic.__new__(m.Relic);b.args=argparse.Namespace(resume=True,max_minutes=10,max_heroes=100,max_upgrades=300,
+            gold_budget=100000000,reserve_gold=10000000,command='run')
+        b.visited={'A'};b.visited_relics=set();b.completed_relics=set();b.context={};b.next_pending=False
+        b.upgrades=2;b.spent=10000000;b.ensure=Mock();b.return_hero=Mock();b.check_stop=Mock()
+        b.event=Mock();b.save_checkpoint=Mock();b.inspect_hero=Mock();b.hero_identity=Mock(side_effect=['B','B','A'])
+        b.next_hero=Mock(return_value=True)
+        b.run_batch();b.inspect_hero.assert_called_once_with('B')
+        self.assertEqual(b.visited,{'A','B'});self.assertEqual(b.spent,10000000)
+        self.assertEqual(b.event.call_args.args[0],'finished')
 
     def test_other_bots_prevent_adb_access(self):
         with patch.object(m.subprocess,'check_output',return_value='123 python daily_bot.py run\n124 python hraesvelgr/bot.py run 100\n'):
