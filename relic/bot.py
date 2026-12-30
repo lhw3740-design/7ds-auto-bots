@@ -105,6 +105,8 @@ class Relic(Device):
         # Two invariant menu icons remain readable during character animation.
         if self.hero_menu():return 'hero'
         # Every navigation step is gated by exact UI words in the observed area.
+        header=norm(texts(self.read((300,120,800,235))))
+        if '강화완료' in header:return 'enhance_result'
         row=norm(texts(self.read((0,1700,1080,1900))))
         if '강화' in row and '진각성' in row and '필살기' in row and '장비' in row:return 'hero'
         if '성물해제' in row or '성물착용' in row or '성물등록' in row:return 'relic'
@@ -224,6 +226,54 @@ class Relic(Device):
                     stats=[int(t.replace(',','')) for r in data[6] if re.fullmatch(r'\d[\d,]*',t:=r['text']) and r['confidence']>=.9],
                     relic=norm(texts(data[7])),enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
 
+    def pending_upgrade(self):
+        pending={}
+        if not self.events.exists():return None
+        for line in self.events.read_text().splitlines():
+            try:e=json.loads(line)
+            except json.JSONDecodeError:continue
+            if e.get('session')!=self.session:continue
+            key=(e.get('relic'),e.get('stage'))
+            if e.get('event')=='upgrade_pending':pending[key]=e
+            elif e.get('event')=='upgraded':pending.pop(key,None)
+        if len(pending)>1:raise RuntimeError('결과 미확인 강화가 여러 건 남음 → 수동 확인 필요')
+        return next(iter(pending.values()),None)
+
+    def result_matches(self,before):
+        name=norm(texts(self.read((300,1010,825,1100),3)))
+        if name!=before.get('relic') or len(before.get('stats',[]))!=6:return False
+        image=self.image()
+        cols=ocr([image.crop(b).resize(((b[2]-b[0])*3,(b[3]-b[1])*3))
+                  for b in ((380,1200,560,1510),(715,1200,920,1510))])
+        values=[int(r['text'].replace(',','')) for rs in cols for r in rs
+                if r['confidence']>=.9 and re.fullmatch(r'\d[\d,]*',r['text'])]
+        return len(values)==6 and sorted(values)==sorted(before['stats'])
+
+    def finish_upgrade(self,before,hero,stage):
+        # This function never taps the price button. It is also used to recover
+        # the already-successful operation after an interrupted result screen.
+        acknowledged=False
+        for _ in range(20):
+            self.refresh(.6);page=self.page()
+            if page=='enhance_result':
+                if not acknowledged and self.result_matches(before):
+                    self.event('upgrade_result_verified',hero=hero,stage=stage,screenshot=self.snap('upgrade_result_verified'))
+                    self.tap(540,1755,'성물 강화 완료 확인(재소비 없음)');acknowledged=True
+                continue
+            if page=='enhance':
+                after=self.enhance_state()
+                if after['status']=='max':
+                    gold=number(self.read((702,10,928,62),4))
+                    if gold!=before['gold']-before['cost']:continue
+                elif after['gold']==before['gold']-before['cost'] and after['stats']!=before['stats']:gold=after['gold']
+                else:continue
+                self.spent+=before['cost'];self.upgrades+=1;self.save_checkpoint()
+                self.event('upgraded',hero=hero,stage=stage,before=before,after=after,gold_after=gold,screenshot=self.snap('upgraded'))
+                return
+        self.stop_reason='강화 결과 미확인: 추가 소비 없이 중지'
+        self.event('upgrade_unconfirmed',hero=hero,stage=stage,screenshot=self.snap('upgrade_unconfirmed'))
+        raise Stop()
+
     def upgrade(self,hero,stage):
         before=self.enhance_state();shot=self.snap('before_stage_'+str(stage))
         if before['status']=='max':self.event('max',hero=hero,stage=stage);return
@@ -240,22 +290,8 @@ class Relic(Device):
         self.save_checkpoint()
         self.event('upgrade_pending',hero=hero,stage=stage,before=before,screenshot=shot)
         self.tap(540,1815,'재료·골드 확인 후 성물 강화 1회')
-        # Never repeat this spending tap if confirmation/animation is unknown.
-        for _ in range(16):
-            self.refresh(.8)
-            if self.page()=='enhance':
-                after=self.enhance_state()
-                if after['status']=='max':
-                    gold=number(self.read((702,10,928,62),4))
-                    if gold!=before['gold']-before['cost']:continue
-                elif after['gold']==before['gold']-before['cost'] and after['stats']!=before['stats']:gold=after['gold']
-                else:continue
-                self.spent+=before['cost'];self.upgrades+=1
-                self.save_checkpoint()
-                self.event('upgraded',hero=hero,stage=stage,before=before,after=after,gold_after=gold,screenshot=self.snap('upgraded'))
-                return self.upgrade(hero,stage)
-        self.event('upgrade_unconfirmed',hero=hero,stage=stage,screenshot=self.snap('upgrade_unconfirmed'))
-        raise Stop()
+        self.finish_upgrade(before,hero,stage)
+        return self.upgrade(hero,stage)
 
     def inspect_hero(self,hero):
         if not self.open_relic():
@@ -298,7 +334,12 @@ class Relic(Device):
 
     def run_batch(self):
         self.deadline=time.monotonic()+self.args.max_minutes*60
-        if self.args.resume:self.return_hero()
+        if self.args.resume:
+            pending=self.pending_upgrade()
+            if pending:
+                self.context={k:pending[k] for k in ('hero','side','relic') if k in pending}
+                self.finish_upgrade(pending['before'],pending['hero'],pending['stage'])
+            self.return_hero()
         self.ensure('hero')
         if self.args.resume and self.next_pending and self.hero_identity() in self.visited:
             self.tap(1020,268,'재개: 완료한 영웅 다음으로');self.refresh(.7)

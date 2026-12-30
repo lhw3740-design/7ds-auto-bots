@@ -25,6 +25,15 @@ class RelicTests(unittest.TestCase):
         with patch.object(m.time,'sleep'):b.return_hero()
         b.back.assert_not_called()
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_real_enhancement_result_matches_name_and_exact_stat_changes(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[120:1810,300:930]=np.asarray(Image.open(Path(__file__).parent/'fixtures/enhance_result.png'))
+        before={'relic':'파프니르의마도갑','stats':[980,900,4000,1140,1100,4900]}
+        self.assertEqual(b.page(),'enhance_result');self.assertTrue(b.result_matches(before))
+        self.assertFalse(b.result_matches({**before,'stats':[980,900,4000,1140,1100,4901]}))
+        self.assertFalse(b.result_matches({**before,'relic':'다른성물'}))
+
     def test_material_ratios_never_guess_unknown_digits(self):
         self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
         for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],
