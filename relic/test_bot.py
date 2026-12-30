@@ -37,6 +37,20 @@ class RelicTests(unittest.TestCase):
         self.assertTrue(b.hero_menu())
         b.scr[1740:1820,660:750]=0;self.assertFalse(b.hero_menu())
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_actual_sleep_message_is_distinct_from_regular_panels(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[870:923,265:820]=np.asarray(Image.open(Path(__file__).parent/'anchors/sleep_message.png'))
+        self.assertTrue(b.sleeping())
+        b.scr[:]=255;self.assertFalse(b.sleeping())
+
+    def test_refresh_wakes_verified_sleep_overlay_and_recaptures(self):
+        b=m.Relic.__new__(m.Relic);b.grab=Mock();b.image=Mock();b.sleeping=Mock(return_value=True)
+        b.tap=Mock();b.snap=Mock()
+        with patch.object(m.time,'sleep'):b.refresh()
+        b.tap.assert_called_once_with(540,650,'호크 절전 화면 해제')
+        self.assertEqual(b.grab.call_count,2)
+
     def test_return_waits_through_transition_without_extra_back(self):
         b=m.Relic.__new__(m.Relic);b.refresh=Mock();b.page=Mock(side_effect=['unknown','hero']);b.back=Mock()
         with patch.object(m.time,'sleep'):b.return_hero()

@@ -33,7 +33,7 @@ def enhancement_name(image,expected='',initial=''):
     name=report.relic_key(initial)
     if len(name)>=3 and (not expected or name==expected):return name
     box=(260,860,820,935)
-    for scale in (2,3,5):
+    for scale in (2,3,4,5):
         rows=ocr([image.crop(box).resize(((box[2]-box[0])*scale,(box[3]-box[1])*scale))])[0]
         name=report.relic_key(texts(rows))
         if len(name)>=3 and (not expected or name==expected):return name
@@ -110,7 +110,19 @@ class Relic(Device):
 
     def image(self):return Image.fromarray(self.scr.astype('uint8'))
     def read(self,box,scale=2):return ocr([self.image().crop(box).resize(((box[2]-box[0])*scale,(box[3]-box[1])*scale))])[0]
-    def refresh(self,delay=.5):time.sleep(delay);self.grab();return self.image()
+    def sleeping(self):
+        ref=np.asarray(Image.open(HERE/'anchors/sleep_message.png').convert('RGB'),dtype=np.float32)
+        n,d=compare(self.scr[870:923,265:820],ref)
+        if n<.75 or d>50:return False
+        message=norm(texts(self.read((250,860,830,935),2)))
+        return '깨워서' in message and '절전모드해제' in message
+
+    def refresh(self,delay=.5):
+        time.sleep(delay);self.grab()
+        if self.sleeping():
+            self.snap('sleep_overlay');self.tap(540,650,'호크 절전 화면 해제')
+            time.sleep(1);self.grab()
+        return self.image()
 
     def hero_menu(self):
         hits=0
