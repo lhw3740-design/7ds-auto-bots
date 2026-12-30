@@ -73,3 +73,9 @@ relic/log.txt
 relic/run.lock
 relic/stop
 relic/run_console.txt
+relic/report.md
+relic/report.json
+relic/report.md.tmp
+relic/report.json.tmp
+relic/checkpoint.json
+relic/checkpoint.tmp

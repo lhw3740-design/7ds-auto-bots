@@ -45,7 +45,7 @@ class RelicTests(unittest.TestCase):
 
     def fake(self,status='ready'):
         b=m.Relic.__new__(m.Relic);b.args=argparse.Namespace(command='run',max_upgrades=5,reserve_gold=0,gold_budget=10_000_000)
-        b.spent=0;b.upgrades=0;b.snap=Mock(return_value='proof.png');b.event=Mock();b.tap=Mock();b.refresh=Mock()
+        b.spent=0;b.upgrades=0;b.save_checkpoint=Mock();b.snap=Mock(return_value='proof.png');b.event=Mock();b.tap=Mock();b.refresh=Mock()
         state={'status':status,'counts':[(3,1)]*4,'gold':20_000_000,'cost':1_000_000,'stats':[1,2,3],'relic':'test','enabled':True}
         b.enhance_state=Mock(return_value=state)
         return b,state

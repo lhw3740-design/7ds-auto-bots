@@ -7,6 +7,9 @@ from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from pybattle.core import Bot as Device, Stop, compare
+import importlib.util
+_report_spec=importlib.util.spec_from_file_location('relic_report',Path(__file__).with_name('report.py'))
+report=importlib.util.module_from_spec(_report_spec);_report_spec.loader.exec_module(report)
 HERE=Path(__file__).resolve().parent
 
 
@@ -58,16 +61,32 @@ class Relic(Device):
         Path(self.frames).mkdir(exist_ok=True)
         self.spent=0;self.upgrades=0;self.events=HERE/'events.jsonl'
         self.session=datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-        self.visited=set();self.visited_relics=set()
+        self.visited=set();self.visited_relics=set();self.context={};self.next_pending=False;self.stop_reason='manual_or_time_limit'
+        self.checkpoint=HERE/'checkpoint.json'
+        if getattr(args,'resume',False) and self.checkpoint.exists():
+            saved=json.loads(self.checkpoint.read_text())
+            if saved.get('status')=='finished':raise RuntimeError('완료된 실행입니다. 새로 시작할 때 --resume을 빼세요.')
+            self.next_pending=saved.get('next_pending',False)
+            self.session=saved['session'];self.visited=set(saved.get('completed_heroes',[]))
+            self.visited_relics=set(saved.get('completed_relics',[]));self.spent=saved.get('gold_spent',0);self.upgrades=saved.get('upgrades',0)
+        self.completed_relics=set(self.visited_relics)
+        self.resume_phase=saved.get('status') if getattr(args,'resume',False) and self.checkpoint.exists() else None
+
+    def save_checkpoint(self,status='working'):
+        state=dict(session=self.session,status=status,completed_heroes=sorted(self.visited),completed_relics=sorted(self.completed_relics),
+                   gold_spent=self.spent,upgrades=self.upgrades,current=self.context.get('hero'),next_pending=self.next_pending)
+        p=self.checkpoint;t=p.with_suffix('.tmp');t.write_text(json.dumps(state,ensure_ascii=False,indent=2)+'\n');t.replace(p)
 
     def event(self,kind,**fields):
-        row=dict(time=datetime.datetime.now().astimezone().isoformat(),session=self.session,event=kind,**fields)
+        if kind=="hero":self.context={"hero":fields["hero"]}
+        row=dict(time=datetime.datetime.now().astimezone().isoformat(),session=self.session,event=kind,**{**self.context,**fields})
         with self.events.open('a') as f:f.write(json.dumps(row,ensure_ascii=False)+'\n')
         self.log(kind+' '+json.dumps(fields,ensure_ascii=False))
+        report.generate(HERE)
 
     def check_stop(self):
         super().check_stop()
-        if time.monotonic()>self.deadline:raise Stop()
+        if time.monotonic()>self.deadline:self.stop_reason='time_limit';raise Stop()
 
     def image(self):return Image.fromarray(self.scr.astype('uint8'))
     def read(self,box,scale=2):return ocr([self.image().crop(box).resize(((box[2]-box[0])*scale,(box[3]-box[1])*scale))])[0]
@@ -178,6 +197,7 @@ class Relic(Device):
         self.refresh();check=self.enhance_state()
         if any(before[k]!=check[k] for k in ('counts','gold','cost','stats','relic','enabled')):
             self.event('unstable_before_spend',hero=hero,stage=stage);raise Stop()
+        self.save_checkpoint()
         self.event('upgrade_pending',hero=hero,stage=stage,before=before,screenshot=shot)
         self.tap(540,1815,'재료·골드 확인 후 성물 강화 1회')
         # Never repeat this spending tap if confirmation/animation is unknown.
@@ -191,6 +211,7 @@ class Relic(Device):
                 elif after['gold']==before['gold']-before['cost'] and after['stats']!=before['stats']:gold=after['gold']
                 else:continue
                 self.spent+=before['cost'];self.upgrades+=1
+                self.save_checkpoint()
                 self.event('upgraded',hero=hero,stage=stage,before=before,after=after,gold_after=gold,screenshot=self.snap('upgraded'))
                 return self.upgrade(hero,stage)
         self.event('upgrade_unconfirmed',hero=hero,stage=stage,screenshot=self.snap('upgrade_unconfirmed'))
@@ -205,16 +226,17 @@ class Relic(Device):
         for side,x in (("ordinary",180),("ancient",880)):
             self.tap(x,780,"성물 정보 선택: "+side);self.refresh(1.5)
             p=self.page()
+            title=norm(texts(self.read((350,1350,825,1435))))
+            self.context={'hero':hero,'side':side,'relic':title or None}
             if p=='unowned':
-                self.event('unowned_relic',hero=hero,side=side,screenshot=self.snap('unowned'));continue
+                self.event('unowned_relic',hero=hero,side=side,relic=title or None,screenshot=self.snap('unowned'));continue
             if p!='relic':
                 self.event('unavailable_relic_preview',hero=hero,side=side,screenshot=self.snap('preview_unavailable'))
-                # Unknown dialog must not lead to speculative back/upgrade taps.
                 raise Stop()
-            title=norm(texts(self.read((350,1350,825,1435))))
             if not title:raise RuntimeError('성물 이름 확인 실패')
             if title in self.visited_relics:
                 self.event('shared_relic_already_checked',hero=hero,relic=title);continue
+            self.event('relic_observed',hero=hero,side=side,relic=title,crafted=True,screenshot=self.snap('relic_observed'))
             centers=self.stages_on_display()
             self.visited_relics.add(title)
             for stage,cx in enumerate(centers,1):
@@ -231,21 +253,36 @@ class Relic(Device):
 
     def run_batch(self):
         self.deadline=time.monotonic()+self.args.max_minutes*60
+        if self.args.resume:self.return_hero()
         self.ensure('hero')
-        for index in range(self.args.max_heroes):
+        if self.args.resume and self.next_pending and self.hero_identity() in self.visited:
+            self.tap(1020,268,'재개: 완료한 영웅 다음으로');self.refresh(.7)
+        self.event('run_started',mode=self.args.command,limits={'heroes':self.args.max_heroes,'upgrades':self.args.max_upgrades,
+                   'gold_budget':self.args.gold_budget,'reserve_gold':self.args.reserve_gold},resume=self.args.resume)
+        self.save_checkpoint()
+        for _ in range(self.args.max_heroes):
             self.check_stop();self.ensure('hero');hero=self.hero_identity()
-            if hero in self.visited:self.event('end_of_list',hero=hero);break
-            self.visited.add(hero);self.event('hero',index=index+1,hero=hero)
+            if hero in self.visited:
+                self.event('end_of_list',hero=hero);break
+            self.event('hero',index=len(self.visited)+1,hero=hero)
             self.inspect_hero(hero)
-            if index+1<self.args.max_heroes:
-                self.tap(1020,268,'목록 순서의 다음 영웅');self.refresh(1)
-                if self.hero_identity()==hero:self.event('end_of_list',hero=hero);break
-        self.event('finished',heroes=len(self.visited),upgrades=self.upgrades,gold_spent=self.spent)
+            self.visited.add(hero);self.completed_relics=set(self.visited_relics)
+            self.context={'hero':hero}
+            self.next_pending=True
+            self.event('hero_complete',hero=hero,completed=len(self.visited));self.save_checkpoint('hero_complete')
+            self.tap(1020,268,'목록 순서의 다음 영웅');self.refresh(.7)
+            self.next_pending=False;self.save_checkpoint()
+            if self.hero_identity()==hero:self.event('end_of_list',hero=hero);break
+        else:
+            self.stop_reason='hero_limit';raise Stop()
+        self.context={};self.save_checkpoint('finished')
+        self.event('finished',heroes=len(self.visited),upgrades=self.upgrades,gold_spent=self.spent,reason='목록 탐색 완료')
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command',choices=['inspect','scan','run'])
+    p.add_argument('command',choices=['inspect','scan','run','report'])
+    p.add_argument('--resume',action='store_true',help='중단한 실행의 기록·골드 한도를 이어감')
     p.add_argument('--max-heroes',type=int,default=300)
     p.add_argument('--max-upgrades',type=int,default=300)
     p.add_argument('--gold-budget',type=int,default=100_000_000)
@@ -253,6 +290,8 @@ def main():
     p.add_argument('--max-minutes',type=int,default=120)
     args=p.parse_args()
     if min(args.max_heroes,args.max_upgrades,args.gold_budget,args.max_minutes)<=0 or args.reserve_gold<0:p.error('limits must be positive')
+    if args.command=='report':
+        print(report.markdown(report.generate(HERE)));return
     lock=(HERE/'run.lock').open('w');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     if other_bots():raise SystemExit('다른 봇 실행 중 → 중지 후 실행')
     b=Relic(args);b.deadline=time.monotonic()+args.max_minutes*60
@@ -260,7 +299,9 @@ def main():
         if args.command=='inspect':
             b.grab();print(json.dumps(b.enhance_state() if b.page()=='enhance' else {'page':b.page()},ensure_ascii=False,indent=2));return
         b.run_batch()
-    except Stop:b.event('stopped',upgrades=b.upgrades,gold_spent=b.spent)
-    except Exception as e:b.snap('error');b.event('error',message=str(e));raise
+    except Stop:
+        b.save_checkpoint('stopped');b.event('stopped',heroes=len(b.visited),upgrades=b.upgrades,gold_spent=b.spent,reason=b.stop_reason)
+    except Exception as e:
+        b.save_checkpoint('error');b.snap('error');b.event('error',message=str(e));raise
 
 if __name__=='__main__':main()
