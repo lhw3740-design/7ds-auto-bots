@@ -178,7 +178,7 @@ class Relic(Device):
         n,m=compare(self.scr[1003:1047,x-23:x+23],ref)
         if n>.80 and m<25:return True
         return any(compare(self.scr[1003+dy:1047+dy,x-23+dx:x+23+dx],ref)[0]>.90
-                   for dx in (-2,0,2) for dy in (-2,0,2))
+                   for dx in (-4,-2,0,2,4) for dy in (-6,-4,-2,0,2,4,6))
 
     def max_icon(self,x):
         a=self.scr[1003:1047,x-25:x+25]
@@ -265,6 +265,11 @@ class Relic(Device):
                 self.tap(cx,1025,'성물 강화 항목 '+str(stage))
                 self.refresh(1)
                 if self.page()!='enhance':
+                    toast=norm(texts(self.read((180,795,920,880))))
+                    if '개방되지않았습니다' in toast:
+                        self.event('enhancement_not_open',hero=hero,stage=stage,relic=title);continue
+                    if '더이상강화할수없습니다' in toast:
+                        self.event('max',hero=hero,stage=stage,relic=title);continue
                     self.event('stage_not_open',hero=hero,stage=stage,screenshot=self.snap('stage_not_open'));continue
                 self.upgrade(hero,stage)
                 self.back('성물 강화 항목 확인 완료');self.ensure('relic')

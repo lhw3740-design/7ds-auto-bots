@@ -33,6 +33,12 @@ class RelicTests(unittest.TestCase):
                 if name=='locked_icons':self.assertTrue(b.locked_icon(x));self.assertFalse(b.max_icon(x))
                 else:self.assertTrue(b.max_icon(x));self.assertFalse(b.locked_icon(x))
 
+    def test_lock_icon_animation_drift_is_not_an_unknown_stage(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        a=np.asarray(Image.open(Path(__file__).parent/'fixtures/locked_icons.png'))
+        b.scr[965:1075]=a  # actual animation can shift the row by five pixels
+        self.assertTrue(b.locked_icon(975))
+
     @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
     def test_actual_material_panel_ocr_rejects_shortage(self):
         b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
