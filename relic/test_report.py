@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile,json
+from concurrent.futures import ThreadPoolExecutor
 spec=importlib.util.spec_from_file_location('test_relic_report',Path(__file__).with_name('report.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
@@ -24,6 +26,16 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(d['summary']['crafted'],1)
         self.assertEqual(d['relics'][0]['stages']['1']['status'],'max')
         self.assertEqual(d['relics'][0]['side'],'ordinary')
+
+    def test_live_report_and_cli_query_can_write_concurrently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)
+            (p/'events.jsonl').write_text(json.dumps(ev('no_relic_feature',hero='A'))+'\n')
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(lambda _:m.generate(p),range(40)))
+            self.assertEqual(json.loads((p/'report.json').read_text())['summary']['no_feature'],1)
+            self.assertIn('성물 제작·강화 현황',(p/'report.md').read_text())
+            self.assertFalse(list(p.glob('.*.tmp')))
 
     def test_uncrafted_missing_feature_and_locked_are_different(self):
         d=m.build([ev('unowned_relic',hero='A',relic='R',side='ordinary'),ev('no_relic_feature',hero='B'),

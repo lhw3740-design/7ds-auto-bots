@@ -79,3 +79,5 @@ relic/report.md.tmp
 relic/report.json.tmp
 relic/checkpoint.json
 relic/checkpoint.tmp
+
+relic/.report.*.tmp

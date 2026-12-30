@@ -1,5 +1,5 @@
 """Rebuild local relic inventory and Markdown report from observed events only."""
-import collections,json,re
+import collections,json,re,tempfile
 from pathlib import Path
 
 LABELS={'max':'최대','upgraded':'강화됨','would_upgrade':'강화 가능','insufficient':'재료 부족',
@@ -120,5 +120,10 @@ def generate(folder):
             except json.JSONDecodeError:continue
     data=build(events)
     for name,content in [('report.json',json.dumps(data,ensure_ascii=False,indent=2)+'\n'),('report.md',markdown(data))]:
-        p=folder/name;t=p.with_suffix(p.suffix+'.tmp');t.write_text(content);t.replace(p)
+        p=folder/name
+        # CLI report queries can run while the bot updates its live report.
+        with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=folder,prefix='.'+name+'-',suffix='.tmp',delete=False) as f:
+            f.write(content);t=Path(f.name)
+        try:t.replace(p)
+        finally:t.unlink(missing_ok=True)
     return data
