@@ -105,6 +105,26 @@ class RelicTests(unittest.TestCase):
         self.assertEqual(b.page(),'enhance_result')
         self.assertTrue(b.result_matches({'relic':'요르드의고대도끼','stats':[720,850,3000,1120,900,3300]}))
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_unregistered_relic_entry_and_uncrafted_preview_are_recognized(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1570:1780,250:850]=np.asarray(Image.open(Path(__file__).parent/'fixtures/no_registered_relic.png'))
+        self.assertEqual(b.page(),'relic_empty')
+        b.scr[:]=0
+        b.scr[1330:1900,280:820]=np.asarray(Image.open(Path(__file__).parent/'fixtures/escanor_unowned.png'))
+        self.assertEqual(b.page(),'unowned')
+        self.assertEqual(b.relic_identity(),'프레이의룬스톤건틀릿')
+
+    def test_return_from_unregistered_relic_uses_known_back_navigation(self):
+        b=m.Relic.__new__(m.Relic);b.refresh=Mock();b.page=Mock(side_effect=['relic_empty','hero']);b.back=Mock()
+        with patch.object(m.time,'sleep'):b.return_hero()
+        b.back.assert_called_once()
+
+    def test_unregistered_entry_does_not_require_owned_relic_page(self):
+        b=m.Relic.__new__(m.Relic);b.navigate_to=Mock();b.read=Mock(return_value=[{'text':'성물'}])
+        b.tap=Mock();b.refresh=Mock();b.page=Mock(return_value='relic_empty');b.ensure=Mock()
+        self.assertTrue(b.open_relic());b.ensure.assert_not_called()
+
     def test_material_ratios_never_guess_unknown_digits(self):
         self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
         for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],

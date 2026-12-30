@@ -148,6 +148,8 @@ class Relic(Device):
         if '강화' in row and '진각성' in row and '필살기' in row and '장비' in row:return 'hero'
         if '성물해제' in row or '성물착용' in row or '성물등록' in row:return 'relic'
         if '성물제작' in row:return 'unowned'
+        empty=norm(texts(self.read((270,1620,820,1730),2)))
+        if '등록된성물이없습니다' in empty:return 'relic_empty'
         mid=norm(texts(self.read((0,1120,1080,1255))))
         if all(w in mid for w in ('의상','무기','뷰티')):return 'costume'
         panel=norm(texts(self.read((250,1480,850,1660))))
@@ -194,7 +196,7 @@ class Relic(Device):
             if p=='unknown':
                 # Wait through the screen transition without an unverified back.
                 time.sleep(.7);continue
-            if p not in ('enhance','relic','costume','unowned'):raise RuntimeError('unexpected page during return: '+p)
+            if p not in ('enhance','relic','costume','unowned','relic_empty'):raise RuntimeError('unexpected page during return: '+p)
             self.back('성물 확인 뒤 영웅 상세 복귀');time.sleep(.7)
         self.ensure('hero')
 
@@ -204,7 +206,7 @@ class Relic(Device):
         label=norm(texts(self.read((910,1060,1040,1110),3)))
         if label!='성물':return False
         self.tap(975,1020,'성물');self.refresh(2)
-        if self.page() not in ('relic','unowned'):self.ensure('relic')
+        if self.page() not in ('relic','unowned','relic_empty'):self.ensure('relic')
         return True
 
     def relic_identity(self):
@@ -393,6 +395,8 @@ class Relic(Device):
             p=self.page()
             title=self.relic_identity()
             self.context={'hero':hero,'side':side,'relic':title or None}
+            if p=='relic_empty':
+                self.event('relic_unavailable',hero=hero,side=side,relic=None,screenshot=self.snap('preview_unavailable'));continue
             if p=='unowned':
                 self.event('unowned_relic',hero=hero,side=side,relic=title or None,screenshot=self.snap('unowned'));continue
             if p!='relic':
