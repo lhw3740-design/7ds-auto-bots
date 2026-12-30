@@ -96,6 +96,13 @@ class RelicTests(unittest.TestCase):
         self.assertEqual(state['stats'],[480,700,2300,880,750,2600])
         self.assertEqual(state['counts'][-1],(1125,80))
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_missing_material_separator_is_read_at_another_scale(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1624:1674,308:777]=np.asarray(Image.open(Path(__file__).parent/'fixtures/elizabeth_counts.png'))
+        b.ensure=Mock();b.read=Mock(return_value=[{'text':'필요 재료','confidence':1}])
+        self.assertEqual(b.enhance_state()['counts'][1],(669,10))
+
     def fake(self,status='ready'):
         b=m.Relic.__new__(m.Relic);b.args=argparse.Namespace(command='run',max_upgrades=5,reserve_gold=0,gold_budget=10_000_000)
         b.spent=0;b.upgrades=0;b.save_checkpoint=Mock();b.snap=Mock(return_value='proof.png');b.event=Mock();b.tap=Mock();b.refresh=Mock()

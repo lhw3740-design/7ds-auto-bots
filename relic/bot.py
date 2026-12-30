@@ -240,6 +240,14 @@ class Relic(Device):
         crops=[image.crop(b).resize(((b[2]-b[0])*4,(b[3]-b[1])*4)) for b in boxes]
         data=ocr(crops)
         counts=[ratio(r) for r in data[:4]]
+        # Italic slashes occasionally disappear at one OCR scale. Re-read the
+        # observed crop; never infer a missing separator or quantity digit.
+        for scale in (3,5):
+            missing=[i for i,c in enumerate(counts) if c is None]
+            if not missing:break
+            retry=ocr([image.crop(boxes[i]).resize(((boxes[i][2]-boxes[i][0])*scale,(boxes[i][3]-boxes[i][1])*scale)) for i in missing])
+            for i,rows in zip(missing,retry):
+                if (value:=ratio(rows)) is not None:counts[i]=value;data[i]=rows
         red=self.scr[1627:1674,308:777]
         red_pixels=int(((red[...,0]>140)&(red[...,0]>red[...,1]*1.8)&(red[...,0]>red[...,2]*1.5)).sum())
         background=self.scr[1775:1798,500:700]
