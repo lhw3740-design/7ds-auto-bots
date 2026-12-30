@@ -92,7 +92,18 @@ class Relic(Device):
     def read(self,box,scale=2):return ocr([self.image().crop(box).resize(((box[2]-box[0])*scale,(box[3]-box[1])*scale))])[0]
     def refresh(self,delay=.5):time.sleep(delay);self.grab();return self.image()
 
+    def hero_menu(self):
+        hits=0
+        for name,box in [('hero_ultimate_button',(500,1740,590,1820)),('hero_equipment_button',(660,1740,750,1820))]:
+            p=HERE/'anchors'/(name+'.png')
+            ref=np.asarray(Image.open(p).convert('RGB'),dtype=np.float32)
+            x0,y0,x1,y1=box;n,d=compare(self.scr[y0:y1,x0:x1],ref)
+            hits+=int(n>.9 and d<25)
+        return hits==2
+
     def page(self):
+        # Two invariant menu icons remain readable during character animation.
+        if self.hero_menu():return 'hero'
         # Every navigation step is gated by exact UI words in the observed area.
         row=norm(texts(self.read((0,1700,1080,1900))))
         if '강화' in row and '진각성' in row and '필살기' in row and '장비' in row:return 'hero'
@@ -141,6 +152,9 @@ class Relic(Device):
         for _ in range(4):
             self.refresh();p=self.page()
             if p=='hero':return
+            if p=='unknown':
+                # Wait through the screen transition without an unverified back.
+                time.sleep(.7);continue
             if p not in ('enhance','relic','costume','unowned'):raise RuntimeError('unexpected page during return: '+p)
             self.back('성물 확인 뒤 영웅 상세 복귀');time.sleep(.7)
         self.ensure('hero')

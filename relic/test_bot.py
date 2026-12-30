@@ -14,6 +14,17 @@ class RelicTests(unittest.TestCase):
         b.scr[1350:1435,350:825]=np.asarray(Image.open(Path(__file__).parent/'fixtures/meliodas_relic_title.png'))
         self.assertEqual(b.relic_identity(),'파프니르의마도갑')
 
+    def test_hero_menu_does_not_depend_on_character_animation_ocr(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1700:1900]=np.asarray(Image.open(Path(__file__).parent/'fixtures/hero_bottom_meliodas.png'))
+        self.assertTrue(b.hero_menu())
+        b.scr[1740:1820,660:750]=0;self.assertFalse(b.hero_menu())
+
+    def test_return_waits_through_transition_without_extra_back(self):
+        b=m.Relic.__new__(m.Relic);b.refresh=Mock();b.page=Mock(side_effect=['unknown','hero']);b.back=Mock()
+        with patch.object(m.time,'sleep'):b.return_hero()
+        b.back.assert_not_called()
+
     def test_material_ratios_never_guess_unknown_digits(self):
         self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
         for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],
