@@ -55,6 +55,15 @@ class GachaTests(unittest.TestCase):
         self.assertNotIn((620,1870),b.actions)
         b.go_main.assert_called_once_with()
 
+    def test_missing_free_tag_does_not_claim_daily_completion(self):
+        b=Bot.__new__(Bot);b.state={};b.grab=Mock();b.check_stop=Mock();b.go_main=Mock()
+        b.has=Mock(side_effect=lambda name:name=='gacha_custom');b.gacha_banner=Mock(return_value=True)
+        b.wait=Mock(return_value='gacha_custom');b.gacha_draw=Mock(return_value='nofree')
+        b.snap=Mock();b.tap=Mock();b.done=Mock()
+        with patch('daily_bot.time.sleep'),patch('daily_bot.log'):
+            self.assertFalse(b.t_gacha())
+        b.done.assert_not_called();self.assertNotIn((377,1580),[x.args[:2] for x in b.tap.call_args_list])
+
 class MissionTests(unittest.TestCase):
     def test_daily_link_not_similar_weekly_link_on_actual_home(self):
         b=Bot.__new__(Bot);b.v=vision.Vision();b.scr=np.zeros((1920,1080,3),np.float32)

@@ -609,7 +609,8 @@ class Bot:
             r = self.gacha_draw()
             if r == "ok": self.done("gacha_n", self.state.get("gacha_n", 0) + 1); log("  무료 뽑기 %d/2" % self.state["gacha_n"])
             elif r == "nofree":
-                log("  '1일 2회 무료' 표시 없음 → 오늘 무료 다 씀(누르지 않음)"); ok = True; break
+                self.snap("gacha_free_unverified")
+                log("  무료 표시 미확인 → 소진으로 단정하지 않고 미완료 유지(유료 버튼 안 누름)"); break
             else: break
         self.tap(110, 1870, "주점"); time.sleep(3)
         self.go_main()
