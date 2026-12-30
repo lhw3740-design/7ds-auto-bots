@@ -26,7 +26,7 @@ def build(events):
         if hero:
             heroes.setdefault(hero,{'name':hero,'relics':[],'feature':None})
             progress['current_hero']=hero
-        if kind=='run_started':progress.update(state='running',mode=e.get('mode'),limits=e.get('limits',{}))
+        if kind=='run_started':progress.update(state='running',mode=e.get('mode'),limits=e.get('limits',{}),reason=None)
         if kind=='hero':progress.update(state='running',index=e.get('index'))
         if kind=='hero_complete':progress['heroes_completed']=e.get('completed',0)
         if kind in ('finished','stopped','error'):

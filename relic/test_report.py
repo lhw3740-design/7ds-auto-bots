@@ -39,4 +39,8 @@ class ReportTests(unittest.TestCase):
         text=m.markdown(d);self.assertIn('전체 보유 현황이 아닙니다',text)
         self.assertIn('이번 실행 완료 1명',text);self.assertIn('진행 중',text)
 
+    def test_resuming_clears_previous_error_reason(self):
+        d=m.build([ev('error',message='old error'),ev('run_started',mode='run',resume=True)])
+        self.assertIsNone(d['progress']['reason']);self.assertNotIn('old error',m.markdown(d))
+
 if __name__=='__main__':unittest.main()
