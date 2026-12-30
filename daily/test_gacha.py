@@ -55,4 +55,26 @@ class GachaTests(unittest.TestCase):
         self.assertNotIn((620,1870),b.actions)
         b.go_main.assert_called_once_with()
 
+class MissionTests(unittest.TestCase):
+    def test_daily_link_not_similar_weekly_link_on_actual_home(self):
+        b=Bot.__new__(Bot);b.v=vision.Vision();b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[300:620,600:1080]=np.asarray(Image.open(Path(__file__).parent/'testdata/mission_home_1230.png'))
+        hit=b.mission_link();self.assertIsNotNone(hit)
+        self.assertLess(abs(hit[1]-404),6)
+        # Preserve weekly lettering, remove only the daily link.
+        b.scr[380:428,660:850]=0
+        self.assertIsNone(b.mission_link())
+
+    def test_missing_link_never_taps_guessed_position(self):
+        b=Bot.__new__(Bot);b.grab=Mock();b.has=Mock(return_value=False)
+        b.go_main=Mock();b.mission_link=Mock(return_value=None);b.snap=Mock();b.tap=Mock()
+        with patch('daily_bot.log'):self.assertFalse(b.open_mission())
+        b.tap.assert_not_called()
+
+    def test_retry_needs_confirmed_mission_destination(self):
+        b=Bot.__new__(Bot);b.grab=Mock();b.has=Mock(return_value=False)
+        b.go_main=Mock();b.mission_link=Mock(return_value=(755,404,.99));b.snap=Mock();b.tap=Mock()
+        b.wait=Mock(side_effect=[None,'mission'])
+        self.assertTrue(b.open_mission());self.assertEqual(b.tap.call_count,2)
+
 if __name__=='__main__':unittest.main()

@@ -476,13 +476,27 @@ class Bot:
                 self.snap("after_" + name); self.tap(540, 1815, "결과 화면 확인(추정)"); lost_since = time.time()
         self.snap("timeout_" + name); return "lose"
 
+    def mission_link(self):
+        # Old 0.65 match selected the similar weekly title at y503. Prefer the
+        # current daily lettering; verify destination, never trust a guessed tap.
+        hit=self.v.find_x(self.scr,"mission_btn_air",250,620,x0=660,x1=850,step=2,ncc=.88)
+        if hit:return hit
+        return self.v.find_x(self.scr,"mission_btn",150,700,x0=600,step=2,ncc=.85)
+
     def open_mission(self):
-        """주점 오른쪽 '일일 임무' 줄 → 일일 임무 화면"""
+        """Find the actual daily link and confirm the daily mission page."""
+        self.grab()
+        if self.has("mission"):return True
         self.go_main()
-        hit = self.v.find_x(self.scr, "mission_btn", 150, 700, x0=600, ncc=0.65)
-        x, y = (hit[0], hit[1]) if hit else (770, 379)
-        self.tap(x, y, "일일 임무" + (" (찾음 %.2f)" % hit[2] if hit else " (기본 자리)"))
-        return self.wait(["mission"], 8) is not None
+        for _ in range(2):
+            self.grab();hit=self.mission_link()
+            if not hit:
+                self.snap("mission_link_missing");log("  일일 임무 제목 확인 실패 → 주간 임무/추정 위치를 누르지 않음")
+                return False
+            self.tap(hit[0],hit[1],"일일 임무 (검증 %.2f)" % hit[2])
+            if self.wait(["mission"],8):return True
+            self.snap("mission_link_wrong_destination");self.go_main()
+        return False
 
     def t_ale(self):
         """바냐 에일(사용자 12-17): 일일 임무 목록의 '<일일> 바냐에일 획득' 줄 → 바로 가기 → 바로 수령('바냐에일 xN').
@@ -614,16 +628,12 @@ class Bot:
         return True
 
     def t_mission(self):
-        self.go_main()
-        # 12-11: 오른쪽 임무 목록에 스토리 줄(<제163화>)이 생기면 '일일 임무' 줄이 아래로 밀림(y 379 → 411) → 글자를 찾아서 누름
-        hit = self.v.find_x(self.scr, "mission_btn", 150, 700, x0=600, ncc=0.65)
-        x, y = (hit[0], hit[1]) if hit else (770, 379)
-        self.tap(x, y, "일일 임무" + (" (찾음 %.2f)" % hit[2] if hit else " (기본 자리)"))
-        ok = self.wait(["mission"], 8) is not None
-        time.sleep(1); self.grab(); log("  일일 임무 화면: " + self.snap("mission"))
+        ok=self.open_mission()
+        time.sleep(1);self.grab();log("  일일 임무 화면: "+self.snap("mission"))
         return ok
 
     def run(self, only=None):
+        log("실행 코드: %s / 일일 기록: %s" % (os.path.abspath(__file__),self.state_path))
         log("=== 일일 봇 시작 (%s) ===" % (",".join(only) if only else "전체"))
         for t in TASKS:
             if only and t not in only: continue

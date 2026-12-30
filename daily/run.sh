@@ -5,6 +5,14 @@
 #   ./run.sh --dry              소모 버튼 직전에 취소하는 시험 실행
 #   ./run.sh --force            오늘 한 기록 무시하고 다시
 cd "$(dirname "$0")"
+# A worktree may contain an older bot. Always use the shared main checkout.
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+main_daily="${common_dir%/.git}/daily"
+if [ -n "$common_dir" ] && [ "$common_dir" != "$main_daily" ] && [ -f "$main_daily/run.sh" ] && [ "$(pwd -P)" != "$main_daily" ]; then
+  echo "최신 메인 일퀘봇으로 전환: $main_daily"
+  exec bash "$main_daily/run.sh" "$@"
+fi
+
 for b in ../ratatoskr ../surt; do
   if [ -f "$b/run.state" ]; then echo "다른 봇($b)이 진행 중(run.state 있음) → 먼저 멈추세요 (./stop_bot.sh)"; exit 1; fi
 done
