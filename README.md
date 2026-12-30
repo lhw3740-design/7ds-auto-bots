@@ -338,10 +338,10 @@ cd /Users/hyeonwoo/orca/7ds-auto-bots/tools
 
 ```bash
 # 확인만: 재화 소비 없음
-.venv/bin/python relic/bot.py scan --max-heroes 5
+bash relic/run.sh scan --max-heroes 5
 
 # 자동 강화: 골드 사용 1억 이하, 1천만 보존, 최대 300명/300회/120분
-.venv/bin/python relic/bot.py run
+bash relic/run.sh run
 
 # 중지
  touch relic/stop

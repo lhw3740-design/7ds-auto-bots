@@ -10,4 +10,25 @@ if [ -f stop ]; then
   echo 'stop 파일이 있습니다. 재개하려면 Python으로 stop 파일을 지우거나 이름을 바꾼 뒤 실행하세요.'
   exit 1
 fi
-exec "${RELIC_PYTHON:-python3}" bot.py "$@"
+if [ -n "${RELIC_PYTHON:-}" ]; then
+  exec "$RELIC_PYTHON" bot.py "$@"
+fi
+for candidate in ../.venv/bin/python python3; do
+  if "$candidate" -c 'import numpy, PIL' >/dev/null 2>&1; then
+    exec "$candidate" bot.py "$@"
+  fi
+done
+# Reuse an existing project worktree environment when main has no venv.
+while IFS= read -r entry; do
+  case "$entry" in
+    "worktree "*)
+      candidate="${entry#worktree }/.venv/bin/python"
+      if [ -x "$candidate" ] && "$candidate" -c 'import numpy, PIL' >/dev/null 2>&1; then
+        echo "Python 환경 사용: $candidate"
+        exec "$candidate" bot.py "$@"
+      fi
+      ;;
+  esac
+done < <(git worktree list --porcelain)
+echo 'NumPy/Pillow가 설치된 Python을 RELIC_PYTHON으로 지정하세요.' >&2
+exit 1
