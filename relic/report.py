@@ -8,6 +8,7 @@ LABELS={'max':'최대','upgraded':'강화됨','would_upgrade':'강화 가능','i
 SIDES={'ordinary':'일반','ancient':'고대','unknown':'구분 미확인'}
 
 def skip_reason(state):
+    if state.get('status')=='unreadable':return 'unreadable'
     counts=state.get('counts',[])
     if any(c is not None and c[0]<c[1] for c in counts):return 'insufficient'
     if len(counts)!=4 or any(c is None for c in counts):return 'unreadable'

@@ -187,20 +187,23 @@ class Relic(Device):
         return norm(texts(self.read((300,1365,850,1430),4)))
 
     def stages_on_display(self):
-        # Enhancement icons occur on the owned relic's side, left or right.
-        # Their ornamental ring is independent of the central rank/lock icon.
-        im=self.scr
-        candidates=[]
+        # Match the metal ornament, masking out the changing rank/lock center.
+        # Purple backgrounds can be brighter than real icons on the other side.
+        ref=np.asarray(Image.open(HERE/'anchors/stage_ring.png').convert('RGB'),dtype=np.float32).mean(2)
+        yy,xx=np.ogrid[-55:55,-55:55]
+        mask=(xx*xx+yy*yy>32**2)&(xx*xx+yy*yy<54**2)
+        a=ref[mask];a=a-a.mean();candidates=[]
         for centers in ((95,205,315),(755,865,975)):
             scores=[]
             for x in centers:
-                a=im[978:1078,x-47:x+47]
-                r,g,b=a.mean((0,1))
-                purple=((a[...,2]>a[...,1]*1.2)&(a[...,0]>a[...,1]*1.1)&(a[...,2]>90)).mean()
-                scores.append(purple+(1 if self.locked_icon(x) else 0))
+                matches=[]
+                for dy in range(-6,7,2):
+                    b=self.scr[970+dy:1080+dy,x-55:x+55].mean(2)[mask];b=b-b.mean()
+                    matches.append(float(a@b/(np.linalg.norm(a)*np.linalg.norm(b)+1e-9)))
+                scores.append(max(matches)+(1 if self.locked_icon(x) else 0))
             candidates.append((sum(scores),centers))
         score,centers=max(candidates)
-        if score<.10:raise RuntimeError('성물 강화 아이콘 위치 확인 실패')
+        if score<.65:raise RuntimeError('성물 강화 아이콘 위치 확인 실패')
         return centers
 
     def locked_icon(self,x):
@@ -215,6 +218,16 @@ class Relic(Device):
     def max_icon(self,x):
         a=self.scr[1003:1047,x-25:x+25]
         return ((a[...,0]>140)&(a[...,2]>160)&(a[...,2]>a[...,1]*1.2)).mean()>.24
+
+    def enhancement_stats(self):
+        image=self.image()
+        for scale in (4,5):
+            cols=ocr([image.crop(b).resize(((b[2]-b[0])*scale,(b[3]-b[1])*scale))
+                      for b in ((555,1320,690,1500),(730,1320,870,1500))])
+            values=[int(r['text'].replace(',','')) for rs in cols for r in rs
+                    if r['confidence']>=.9 and re.fullmatch(r'\d[\d,]*',r['text'])]
+            if len(values)==6:return values
+        return []
 
     def enhance_state(self):
         self.ensure('enhance')
@@ -231,8 +244,10 @@ class Relic(Device):
         red_pixels=int(((red[...,0]>140)&(red[...,0]>red[...,1]*1.8)&(red[...,0]>red[...,2]*1.5)).sum())
         background=self.scr[1775:1798,500:700]
         enabled=float(np.ptp(background,axis=2).mean())>25 and float(background[...,1].mean())>65
-        return dict(status='ready' if red_pixels<15 else 'insufficient',counts=counts,gold=number(data[4]),cost=number(data[5]),
-                    stats=[int(t.replace(',','')) for r in data[6] if re.fullmatch(r'\d[\d,]*',t:=r['text']) and r['confidence']>=.9],
+        stats=self.enhancement_stats()
+        short=any(c is not None and c[0]<c[1] for c in counts)
+        return dict(status='insufficient' if short or (not enabled and red_pixels>=15) else 'ready' if len(stats)==6 else 'unreadable',counts=counts,gold=number(data[4]),cost=number(data[5]),
+                    stats=stats,
                     relic=norm(texts(data[7])),enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
 
     def pending_upgrade(self):

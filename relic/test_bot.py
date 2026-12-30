@@ -14,6 +14,17 @@ class RelicTests(unittest.TestCase):
         b.scr[1350:1435,350:825]=np.asarray(Image.open(Path(__file__).parent/'fixtures/meliodas_relic_title.png'))
         self.assertEqual(b.relic_identity(),'파프니르의마도갑')
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_real_stat_columns_keep_all_six_values(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1320:1500,555:870]=np.asarray(Image.open(Path(__file__).parent/'fixtures/gilthunder_stats.png'))
+        self.assertEqual(b.enhancement_stats(),[480,700,2300,640,900,3200])
+
+    def test_purple_background_does_not_win_over_real_stage_rings(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[970:1080]=np.asarray(Image.open(Path(__file__).parent/'fixtures/king_stage_icons.png'))
+        self.assertEqual(b.stages_on_display(),(95,205,315))
+
     def test_hero_menu_does_not_depend_on_character_animation_ocr(self):
         b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
         b.scr[1700:1900]=np.asarray(Image.open(Path(__file__).parent/'fixtures/hero_bottom_meliodas.png'))
@@ -74,6 +85,16 @@ class RelicTests(unittest.TestCase):
         self.assertEqual(state['counts'][0],(55,3));self.assertEqual(state['counts'][3],(42,80))
         self.assertEqual(state['status'],'insufficient');self.assertFalse(state['enabled'])
         self.assertEqual(state['cost'],5000000)
+
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_red_material_art_does_not_mark_sufficient_counts_as_short(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1300:1870,280:928]=np.asarray(Image.open(Path(__file__).parent/'fixtures/ready_panel.png'))
+        b.ensure=Mock();b.read=Mock(return_value=[{'text':'필요 재료','confidence':1}])
+        state=b.enhance_state()
+        self.assertEqual(state['status'],'ready');self.assertTrue(state['enabled'])
+        self.assertEqual(state['stats'],[480,700,2300,880,750,2600])
+        self.assertEqual(state['counts'][-1],(1125,80))
 
     def fake(self,status='ready'):
         b=m.Relic.__new__(m.Relic);b.args=argparse.Namespace(command='run',max_upgrades=5,reserve_gold=0,gold_budget=10_000_000)
