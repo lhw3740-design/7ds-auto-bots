@@ -68,7 +68,7 @@ class Relic(Device):
             if saved.get('status')=='finished':raise RuntimeError('완료된 실행입니다. 새로 시작할 때 --resume을 빼세요.')
             self.next_pending=saved.get('next_pending',False)
             self.session=saved['session'];self.visited=set(saved.get('completed_heroes',[]))
-            self.visited_relics=set(saved.get('completed_relics',[]));self.spent=saved.get('gold_spent',0);self.upgrades=saved.get('upgrades',0)
+            self.visited_relics={report.relic_key(r) for r in saved.get('completed_relics',[])};self.spent=saved.get('gold_spent',0);self.upgrades=saved.get('upgrades',0)
         if getattr(args,'resume',False) and self.events.exists():
             # Journal is authoritative if the process stopped between writing a
             # successful result and updating the navigation checkpoint.
@@ -181,10 +181,10 @@ class Relic(Device):
 
     def relic_identity(self):
         for scale in (3,4,2):
-            name=norm(texts(self.read((350,1350,825,1435),scale)))
+            name=report.relic_key(texts(self.read((350,1350,825,1435),scale)))
             if len(name)>=3:return name
         self.refresh(.7)
-        return norm(texts(self.read((300,1365,850,1430),4)))
+        return report.relic_key(texts(self.read((300,1365,850,1430),4)))
 
     def stages_on_display(self):
         # Match the metal ornament, masking out the changing rank/lock center.
@@ -248,7 +248,7 @@ class Relic(Device):
         short=any(c is not None and c[0]<c[1] for c in counts)
         return dict(status='insufficient' if short or (not enabled and red_pixels>=15) else 'ready' if len(stats)==6 else 'unreadable',counts=counts,gold=number(data[4]),cost=number(data[5]),
                     stats=stats,
-                    relic=norm(texts(data[7])),enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
+                    relic=report.relic_key(texts(data[7])),enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
 
     def pending_upgrade(self):
         pending={}
@@ -264,7 +264,7 @@ class Relic(Device):
         return next(iter(pending.values()),None)
 
     def result_matches(self,before):
-        name=norm(texts(self.read((300,1010,825,1100),3)))
+        name=report.relic_key(texts(self.read((300,1010,825,1100),3)))
         if name!=before.get('relic') or len(before.get('stats',[]))!=6:return False
         image=self.image()
         cols=ocr([image.crop(b).resize(((b[2]-b[0])*3,(b[3]-b[1])*3))

@@ -7,6 +7,8 @@ LABELS={'max':'최대','upgraded':'강화됨','would_upgrade':'강화 가능','i
         'unknown':'미확인'}
 SIDES={'ordinary':'일반','ancient':'고대','unknown':'구분 미확인'}
 
+def relic_key(text):return re.sub(r'[^0-9A-Za-z가-힣]', '', text)
+
 def skip_reason(state):
     if state.get('status')=='unreadable':return 'unreadable'
     counts=state.get('counts',[])
@@ -37,14 +39,14 @@ def build(events):
         if kind=='relic_unavailable' and hero:
             heroes[hero].setdefault('unavailable',[])
             if e.get('side') not in heroes[hero]['unavailable']:heroes[hero]['unavailable'].append(e.get('side'))
-        name=e.get('relic') or (e.get('before') or {}).get('relic')
+        name=relic_key(e.get('relic') or (e.get('before') or {}).get('relic') or '')
         if not name:continue
         side=e.get('side','unknown')
         # Names identify shared relics across hero variants. Explicit observed
-        # side takes precedence; old events without side are still kept as evidence.
+        # side fills missing metadata; a locked preview must not change its side.
         key=name
         r=relics.setdefault(key,{'name':name,'side':side,'crafted':None,'heroes':[],'stages':{},'updated':e.get('time','')})
-        if side and side!='unknown' and (r['side']=='unknown' or kind=='relic_observed'):r['side']=side
+        if side and side!='unknown' and r['side']=='unknown':r['side']=side
         r['updated']=e.get('time','')
         if hero:
             if hero not in r['heroes']:r['heroes'].append(hero)

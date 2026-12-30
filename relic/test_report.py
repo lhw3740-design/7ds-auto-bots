@@ -15,6 +15,16 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(d['summary']['crafted'],1);self.assertEqual(d['summary']['fully_enhanced'],1)
         self.assertEqual(d['relics'][0]['heroes'],['A','B'])
 
+    def test_ornament_ocr_noise_does_not_duplicate_the_same_relic(self):
+        rows=[ev('relic_observed',hero='A',relic='바니르의양날창',side='ordinary',crafted=True),
+              ev('relic_observed',hero='A',relic='_@바니르의양날창',side='ordinary',crafted=True),
+              ev('max',hero='A',relic='_@바니르의양날창',stage=1),
+              ev('relic_observed',hero='A',relic='바니르의양날창',side='ancient',crafted=True)]
+        d=m.build(rows)
+        self.assertEqual(d['summary']['crafted'],1)
+        self.assertEqual(d['relics'][0]['stages']['1']['status'],'max')
+        self.assertEqual(d['relics'][0]['side'],'ordinary')
+
     def test_uncrafted_missing_feature_and_locked_are_different(self):
         d=m.build([ev('unowned_relic',hero='A',relic='R',side='ordinary'),ev('no_relic_feature',hero='B'),
                    ev('relic_observed',hero='C',relic='ancient',side='ancient',crafted=True),
