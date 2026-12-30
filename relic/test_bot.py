@@ -51,6 +51,39 @@ class RelicTests(unittest.TestCase):
         self.assertFalse(b.result_matches({**before,'stats':[980,900,4000,1140,1100,4901]}))
         self.assertFalse(b.result_matches({**before,'relic':'다른성물'}))
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_thor_name_is_recovered_from_the_actual_2x_crop(self):
+        im=Image.new('RGB',(1080,1920))
+        im.paste(Image.open(Path(__file__).parent/'fixtures/thor_enhancement_name.png'),(260,860))
+        self.assertEqual(m.enhancement_name(im,'요르드의고대도끼'),'요르드의고대도끼')
+        self.assertEqual(m.enhancement_name(im,'다른성물'),'')
+
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_thor_success_result_matches_the_recorded_six_stats(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1010:1510,300:930]=np.asarray(Image.open(Path(__file__).parent/'fixtures/thor_result_panel.png'))
+        self.assertTrue(b.result_matches({'relic':'요르드의고대도끼','stats':[640,350,2900,720,850,3000]}))
+
+    def test_blank_wrong_name_or_incomplete_stats_never_spend(self):
+        for bad in ({'relic':''},{'relic':'other'},{'stats':[1,2,3]}):
+            b,state=self.fake();b.context={'relic':'test'};state.update(bad)
+            b.upgrade('hero',1);b.tap.assert_not_called()
+            self.assertEqual(b.event.call_args.kwargs['before']['status'],'unreadable')
+
+    def test_resume_after_dismissed_result_selects_original_info_tab_only(self):
+        b,_=self.fake();b.page=Mock(return_value='enhance');b.ensure=Mock();b.image=Mock()
+        b.finish_upgrade=Mock()
+        pending={'hero':'hero','relic':'test','stage':2,'before':{'relic':'test'}}
+        with patch.object(m,'enhancement_name',return_value='test'):b.resume_upgrade(pending)
+        b.tap.assert_called_once_with(540,780,'미확인 강화의 원래 항목 선택(소비 없음)')
+        b.finish_upgrade.assert_called_once_with({'relic':'test'},'hero',2)
+
+    def test_legacy_blank_name_without_saved_proof_cannot_be_recovered(self):
+        b,_=self.fake();b.finish_upgrade=Mock()
+        with self.assertRaises(RuntimeError):
+            b.resume_upgrade({'hero':'hero','relic':'test','stage':2,'before':{'relic':''}})
+        b.tap.assert_not_called();b.finish_upgrade.assert_not_called()
+
     def test_material_ratios_never_guess_unknown_digits(self):
         self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
         for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],
@@ -97,7 +130,7 @@ class RelicTests(unittest.TestCase):
         b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
         b.scr[1300:1870,280:928]=np.asarray(Image.open(Path(__file__).parent/'fixtures/ready_panel.png'))
         b.ensure=Mock();b.read=Mock(return_value=[{'text':'필요 재료','confidence':1}])
-        state=b.enhance_state()
+        with patch.object(m,'enhancement_name',return_value='test'):state=b.enhance_state()
         self.assertEqual(state['status'],'ready');self.assertTrue(state['enabled'])
         self.assertEqual(state['stats'],[480,700,2300,880,750,2600])
         self.assertEqual(state['counts'][-1],(1125,80))
@@ -112,7 +145,7 @@ class RelicTests(unittest.TestCase):
     def fake(self,status='ready'):
         b=m.Relic.__new__(m.Relic);b.args=argparse.Namespace(command='run',max_upgrades=5,reserve_gold=0,gold_budget=10_000_000)
         b.spent=0;b.upgrades=0;b.save_checkpoint=Mock();b.snap=Mock(return_value='proof.png');b.event=Mock();b.tap=Mock();b.refresh=Mock()
-        state={'status':status,'counts':[(3,1)]*4,'gold':20_000_000,'cost':1_000_000,'stats':[1,2,3],'relic':'test','enabled':True}
+        state={'status':status,'counts':[(3,1)]*4,'gold':20_000_000,'cost':1_000_000,'stats':[1,2,3,4,5,6],'relic':'test','enabled':True}
         b.enhance_state=Mock(return_value=state)
         return b,state
 

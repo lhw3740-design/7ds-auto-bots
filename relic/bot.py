@@ -28,6 +28,17 @@ def ocr(images):
 
 def texts(rows):return ' '.join(r['text'] for r in rows)
 def norm(text):return re.sub(r'\s','',text)
+def enhancement_name(image,expected='',initial=''):
+    expected=report.relic_key(expected)
+    name=report.relic_key(initial)
+    if len(name)>=3 and (not expected or name==expected):return name
+    box=(260,860,820,935)
+    for scale in (2,3,5):
+        rows=ocr([image.crop(box).resize(((box[2]-box[0])*scale,(box[3]-box[1])*scale))])[0]
+        name=report.relic_key(texts(rows))
+        if len(name)>=3 and (not expected or name==expected):return name
+    return ''
+
 def number(rows):
     values=[int(r['text'].replace(',','').replace(' ','')) for r in rows
             if r['confidence']>=.9 and re.fullmatch(r'[\d, ]+',r['text'])]
@@ -253,10 +264,11 @@ class Relic(Device):
         background=self.scr[1775:1798,500:700]
         enabled=float(np.ptp(background,axis=2).mean())>25 and float(background[...,1].mean())>65
         stats=self.enhancement_stats()
+        name=enhancement_name(image,self.context.get('relic') or '',texts(data[7]))
         short=any(c is not None and c[0]<c[1] for c in counts)
-        return dict(status='insufficient' if short or (not enabled and red_pixels>=15) else 'ready' if len(stats)==6 else 'unreadable',counts=counts,gold=number(data[4]),cost=number(data[5]),
+        return dict(status='insufficient' if short or (not enabled and red_pixels>=15) else 'ready' if len(stats)==6 and name else 'unreadable',counts=counts,gold=number(data[4]),cost=number(data[5]),
                     stats=stats,
-                    relic=report.relic_key(texts(data[7])),enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
+                    relic=name,enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
 
     def pending_upgrade(self):
         pending={}
@@ -270,6 +282,29 @@ class Relic(Device):
             elif e.get('event')=='upgraded':pending.pop(key,None)
         if len(pending)>1:raise RuntimeError('결과 미확인 강화가 여러 건 남음 → 수동 확인 필요')
         return next(iter(pending.values()),None)
+
+    def resume_upgrade(self,pending):
+        self.context={k:pending[k] for k in ('hero','side','relic') if k in pending}
+        before=dict(pending['before'])
+        expected=report.relic_key(pending.get('relic') or '')
+        if not before.get('relic'):
+            proof=Path(pending.get('screenshot') or '')
+            # Repair legacy blank-name records only from their saved pre-spend
+            # image, never by assuming the currently displayed relic is right.
+            if not expected or not proof.is_file() or enhancement_name(Image.open(proof),expected)!=expected:
+                raise RuntimeError('미확인 강화의 원본 성물명 검증 실패')
+            before['relic']=expected
+            self.event('pending_identity_recovered',stage=pending['stage'],screenshot=str(proof))
+        if expected and before['relic']!=expected:raise RuntimeError('미확인 강화 성물명 불일치')
+        self.refresh()
+        if self.page()=='enhance':
+            # The user may have dismissed the result and selected another
+            # enhancement while stopped. Restore the original INFO tab only.
+            if enhancement_name(self.image(),before['relic'])!=before['relic']:
+                raise RuntimeError('강화 복구 화면의 성물명 불일치')
+            self.tap((410,540,670)[pending['stage']-1],780,'미확인 강화의 원래 항목 선택(소비 없음)')
+            self.ensure('enhance')
+        self.finish_upgrade(before,pending['hero'],pending['stage'])
 
     def result_matches(self,before):
         name=report.relic_key(texts(self.read((300,1010,825,1100),3)))
@@ -311,6 +346,9 @@ class Relic(Device):
     def upgrade(self,hero,stage):
         before=self.enhance_state();shot=self.snap('before_stage_'+str(stage))
         if before['status']=='max':self.event('max',hero=hero,stage=stage);return
+        expected=getattr(self,'context',{}).get('relic')
+        if not before.get('relic') or len(before.get('stats',[]))!=6 or (expected and before['relic']!=expected):
+            before={**before,'status':'unreadable'}
         can=affordable(before['counts'],before['gold'],before['cost'],before['enabled'],self.args.reserve_gold,self.args.gold_budget-self.spent)
         if before['status']!='ready' or not can:
             self.event('skip_materials_or_budget',hero=hero,stage=stage,before=before,screenshot=shot);return
@@ -371,8 +409,7 @@ class Relic(Device):
         if self.args.resume:
             pending=self.pending_upgrade()
             if pending:
-                self.context={k:pending[k] for k in ('hero','side','relic') if k in pending}
-                self.finish_upgrade(pending['before'],pending['hero'],pending['stage'])
+                self.resume_upgrade(pending)
             self.return_hero()
         self.ensure('hero')
         if self.args.resume and self.next_pending and self.hero_identity() in self.visited:
