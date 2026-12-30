@@ -1,0 +1,80 @@
+import argparse,importlib.util,sys
+from pathlib import Path
+import unittest
+from unittest.mock import Mock,patch
+import numpy as np
+from PIL import Image
+spec=importlib.util.spec_from_file_location('relic_bot',Path(__file__).with_name('bot.py'))
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+
+class RelicTests(unittest.TestCase):
+    def test_material_ratios_never_guess_unknown_digits(self):
+        self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
+        for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],
+                     [{'text':'42/80','confidence':1},{'text':'42/80','confidence':1}]):self.assertIsNone(m.ratio(rows))
+
+    def test_affordability_respects_all_four_materials_and_gold_limits(self):
+        c=[(55,3),(265,10),(335,5),(42,80)]
+        self.assertFalse(m.affordable(c,380_000_000,5_000_000,False,10_000_000,100_000_000))
+        c[-1]=(90,80);self.assertTrue(m.affordable(c,380_000_000,5_000_000,True,10_000_000,100_000_000))
+        for counts,gold,cost,enabled,reserve,budget in [(c,6_000_000,5_000_000,True,2_000_000,10_000_000),
+                (c,20_000_000,5_000_000,True,0,4_000_000),(c,None,5_000_000,True,0,10_000_000),
+                (c,20_000_000,None,True,0,10_000_000),(c,20_000_000,5_000_000,False,0,10_000_000),
+                ([(1,1),None,(9,1),(9,1)],20_000_000,5_000_000,True,0,10_000_000)]:
+            self.assertFalse(m.affordable(counts,gold,cost,enabled,reserve,budget))
+
+    def test_actual_locked_and_max_icons_on_both_sides(self):
+        b=m.Relic(argparse.Namespace())
+        for name,expected in [('locked_icons',(755,865,975)),('max_icons',(95,205,315))]:
+            b.scr=np.zeros((1920,1080,3),np.float32)
+            b.scr[970:1080]=np.asarray(Image.open(Path(__file__).parent/'fixtures'/(name+'.png')))
+            self.assertEqual(b.stages_on_display(),expected)
+            for x in expected:
+                if name=='locked_icons':self.assertTrue(b.locked_icon(x));self.assertFalse(b.max_icon(x))
+                else:self.assertTrue(b.max_icon(x));self.assertFalse(b.locked_icon(x))
+
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_actual_material_panel_ocr_rejects_shortage(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[1300:1870,280:810]=np.asarray(Image.open(Path(__file__).parent/'fixtures/insufficient.png'))
+        b.ensure=Mock();b.read=Mock(return_value=[{'text':'필요 재료','confidence':1}])
+        state=b.enhance_state()
+        self.assertEqual(state['counts'][0],(55,3));self.assertEqual(state['counts'][3],(42,80))
+        self.assertEqual(state['status'],'insufficient');self.assertFalse(state['enabled'])
+        self.assertEqual(state['cost'],5000000)
+
+    def fake(self,status='ready'):
+        b=m.Relic.__new__(m.Relic);b.args=argparse.Namespace(command='run',max_upgrades=5,reserve_gold=0,gold_budget=10_000_000)
+        b.spent=0;b.upgrades=0;b.snap=Mock(return_value='proof.png');b.event=Mock();b.tap=Mock();b.refresh=Mock()
+        state={'status':status,'counts':[(3,1)]*4,'gold':20_000_000,'cost':1_000_000,'stats':[1,2,3],'relic':'test','enabled':True}
+        b.enhance_state=Mock(return_value=state)
+        return b,state
+
+    def test_dry_scan_and_insufficient_resources_never_spend(self):
+        b,state=self.fake();b.args.command='scan';b.upgrade('hero',1);b.tap.assert_not_called()
+        b,state=self.fake('insufficient');b.upgrade('hero',1);b.tap.assert_not_called()
+        b,state=self.fake();state['counts']=[(0,1)]*4;b.upgrade('hero',1);b.tap.assert_not_called()
+
+    def test_unstable_pre_spend_snapshot_stops(self):
+        b,state=self.fake();b.enhance_state.side_effect=[state,{**state,'gold':19_000_000}]
+        with self.assertRaises(m.Stop):b.upgrade('hero',1)
+        b.tap.assert_not_called()
+
+    def test_verified_gold_deduction_records_one_success(self):
+        b,state=self.fake();b.page=Mock(return_value='enhance')
+        b.enhance_state.side_effect=[state,state,{'status':'max'},{'status':'max'}]
+        b.read=Mock(return_value=[{'text':'19,000,000','confidence':1}])
+        b.upgrade('hero',1)
+        b.tap.assert_called_once();self.assertEqual(b.upgrades,1);self.assertEqual(b.spent,1000000)
+        self.assertEqual(sum(c.args[0]=='upgraded' for c in b.event.call_args_list),1)
+
+    def test_unconfirmed_spend_is_not_retried(self):
+        b,state=self.fake();b.page=Mock(return_value='unknown')
+        with self.assertRaises(m.Stop):b.upgrade('hero',1)
+        b.tap.assert_called_once();self.assertEqual(b.spent,0)
+
+    def test_other_bots_prevent_adb_access(self):
+        with patch.object(m.subprocess,'check_output',return_value='123 python daily_bot.py run\n124 python hraesvelgr/bot.py run 100\n'):
+            self.assertEqual(len(m.other_bots()),2)
+
+if __name__=='__main__':unittest.main()

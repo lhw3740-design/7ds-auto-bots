@@ -65,3 +65,11 @@ __pycache__/
 eikthyrnir/farm/results.json
 eikthyrnir/farm/results.tmp
 eikthyrnir/farm/stop
+
+# Relic enhancement evidence and local stop/lock
+relic/frames/
+relic/events.jsonl
+relic/log.txt
+relic/run.lock
+relic/stop
+relic/run_console.txt

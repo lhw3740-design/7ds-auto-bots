@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Owned holy-relic enhancement, in the current hero-detail order (1080x1920)."""
+import argparse,datetime,fcntl,json,os,re,subprocess,sys,tempfile,time
+from pathlib import Path
+import numpy as np
+from PIL import Image
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from pybattle.core import Bot as Device, Stop, compare
+HERE=Path(__file__).resolve().parent
+
+
+def ocr(images):
+    binary=ROOT/'.cache/scene-ocr';source=ROOT/'tools/scene_ocr.swift'
+    if not binary.exists() or binary.stat().st_mtime<source.stat().st_mtime:
+        binary.parent.mkdir(exist_ok=True)
+        subprocess.run(['swiftc',str(source),'-o',str(binary)],check=True,capture_output=True,timeout=90)
+    with tempfile.TemporaryDirectory(prefix='relic-ocr-') as d:
+        paths=[]
+        for i,image in enumerate(images):
+            p=Path(d)/(str(i)+'.png');image.convert('RGB').save(p);paths.append(str(p))
+        result=subprocess.run([str(binary),*paths],capture_output=True,text=True,check=True,timeout=30)
+        return [json.loads(line)['rows'] for line in result.stdout.splitlines()]
+
+
+def texts(rows):return ' '.join(r['text'] for r in rows)
+def norm(text):return re.sub(r'\s','',text)
+def number(rows):
+    values=[int(r['text'].replace(',','').replace(' ','')) for r in rows
+            if r['confidence']>=.9 and re.fullmatch(r'[\d, ]+',r['text'])]
+    return values[0] if len(values)==1 else None
+
+def ratio(rows):
+    values=[]
+    for r in rows:
+        m=re.fullmatch(r'(\d[\d,]*)\s*/\s*(\d[\d,]*)',r['text'].strip())
+        if m and r['confidence']>=.9:values.append(tuple(int(v.replace(',','')) for v in m.groups()))
+    return values[0] if len(values)==1 and values[0][1]>0 else None
+
+def affordable(counts,gold,cost,enabled,reserve,budget):
+    return (len(counts)==4 and all(c is not None and c[0]>=c[1]>0 for c in counts)
+            and gold is not None and cost is not None and 0<cost<=budget
+            and gold-cost>=reserve and enabled)
+
+
+def other_bots():
+    ps=subprocess.check_output(['ps','-ax','-o','pid=,command='],text=True)
+    return [l for l in ps.splitlines() if int(l.strip().split(None,1)[0])!=os.getpid()
+            and (re.search(r'(?:daily_bot|bot)\.py\s+run\b',l) or re.search(r'(?:RatBot|SurtBot)\.exe',l)
+                 or 'hraesvelgr_run.py' in l)]
+
+
+class Relic(Device):
+    NAME='성물 강화'
+    def __init__(self,args):
+        self.args=args;self.here=str(HERE);self.frames=str(HERE/'frames');self.stop_path=str(HERE/'stop')
+        self.log_path=str(HERE/'log.txt');self.scr=None;self.tpl={};self.anchors={};self.mem={};self.last_ar=0
+        Path(self.frames).mkdir(exist_ok=True)
+        self.spent=0;self.upgrades=0;self.events=HERE/'events.jsonl'
+        self.session=datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+        self.visited=set();self.visited_relics=set()
+
+    def event(self,kind,**fields):
+        row=dict(time=datetime.datetime.now().astimezone().isoformat(),session=self.session,event=kind,**fields)
+        with self.events.open('a') as f:f.write(json.dumps(row,ensure_ascii=False)+'\n')
+        self.log(kind+' '+json.dumps(fields,ensure_ascii=False))
+
+    def check_stop(self):
+        super().check_stop()
+        if time.monotonic()>self.deadline:raise Stop()
+
+    def image(self):return Image.fromarray(self.scr.astype('uint8'))
+    def read(self,box,scale=2):return ocr([self.image().crop(box).resize(((box[2]-box[0])*scale,(box[3]-box[1])*scale))])[0]
+    def refresh(self,delay=.5):time.sleep(delay);self.grab();return self.image()
+
+    def page(self):
+        # Every navigation step is gated by exact UI words in the observed area.
+        row=norm(texts(self.read((0,1700,1080,1900))))
+        if '강화' in row and '진각성' in row and '필살기' in row and '장비' in row:return 'hero'
+        if '성물해제' in row or '성물착용' in row or '성물등록' in row:return 'relic'
+        if '성물제작' in row:return 'unowned'
+        mid=norm(texts(self.read((0,1120,1080,1255))))
+        if all(w in mid for w in ('의상','무기','뷰티')):return 'costume'
+        panel=norm(texts(self.read((250,1480,850,1660))))
+        if '성물강화를완료했습니다' in panel or '필요재료' in panel:return 'enhance'
+        return 'unknown'
+
+    def ensure(self,page):
+        for _ in range(5):
+            self.check_stop();self.refresh()
+            if self.page()==page:return
+        self.snap('unknown_'+page);raise RuntimeError('expected '+page+', observed '+self.page())
+
+    def hero_identity(self):
+        rows=self.read((285,190,915,345),2)
+        name=norm(texts(rows))
+        if len(name)<4:raise RuntimeError('hero title unreadable')
+        name=name.replace('(','[').replace(')',']')
+        # Full title distinguishes alternate versions of the same character.
+        return name
+
+    def return_hero(self):
+        for _ in range(4):
+            self.refresh();p=self.page()
+            if p=='hero':return
+            if p not in ('enhance','relic','costume','unowned'):raise RuntimeError('unexpected page during return: '+p)
+            self.back('성물 확인 뒤 영웅 상세 복귀');time.sleep(.7)
+        self.ensure('hero')
+
+    def open_relic(self):
+        self.ensure('hero');self.tap(885,1790,'옷장');self.ensure('costume')
+        # Some new heroes have no relic feature at all. Never tap their store.
+        label=norm(texts(self.read((910,1060,1040,1110),3)))
+        if label!='성물':return False
+        self.tap(975,1020,'성물');self.refresh(2)
+        if self.page() not in ('relic','unowned'):self.ensure('relic')
+        return True
+
+    def stages_on_display(self):
+        # Enhancement icons occur on the owned relic's side, left or right.
+        # Their ornamental ring is independent of the central rank/lock icon.
+        im=self.scr
+        candidates=[]
+        for centers in ((95,205,315),(755,865,975)):
+            scores=[]
+            for x in centers:
+                a=im[978:1078,x-47:x+47]
+                r,g,b=a.mean((0,1))
+                purple=((a[...,2]>a[...,1]*1.2)&(a[...,0]>a[...,1]*1.1)&(a[...,2]>90)).mean()
+                scores.append(purple+(1 if self.locked_icon(x) else 0))
+            candidates.append((sum(scores),centers))
+        score,centers=max(candidates)
+        if score<.10:raise RuntimeError('성물 강화 아이콘 위치 확인 실패')
+        return centers
+
+    def locked_icon(self,x):
+        path=HERE/'anchors/locked_icon.png'
+        if not path.exists():return False
+        ref=np.asarray(Image.open(path).convert('RGB'),dtype=np.float32)
+        n,m=compare(self.scr[1003:1047,x-23:x+23],ref)
+        if n>.80 and m<25:return True
+        return any(compare(self.scr[1003+dy:1047+dy,x-23+dx:x+23+dx],ref)[0]>.90
+                   for dx in (-2,0,2) for dy in (-2,0,2))
+
+    def max_icon(self,x):
+        a=self.scr[1003:1047,x-25:x+25]
+        return ((a[...,0]>140)&(a[...,2]>160)&(a[...,2]>a[...,1]*1.2)).mean()>.24
+
+    def enhance_state(self):
+        self.ensure('enhance')
+        rows=self.read((300,1560,820,1660),2)
+        if '성물강화를완료했습니다' in norm(texts(rows)):return {'status':'max'}
+        image=self.image()
+        # Count row must be separately enlarged; full-screen OCR loses italic digits.
+        boxes=[(x,1624,x+111,1674) for x in (308,427,546,665)]
+        boxes += [(702,10,928,62),(445,1777,725,1860),(185,1320,865,1500),(260,860,820,935)]
+        crops=[image.crop(b).resize(((b[2]-b[0])*4,(b[3]-b[1])*4)) for b in boxes]
+        data=ocr(crops)
+        counts=[ratio(r) for r in data[:4]]
+        red=self.scr[1627:1674,308:777]
+        red_pixels=int(((red[...,0]>140)&(red[...,0]>red[...,1]*1.8)&(red[...,0]>red[...,2]*1.5)).sum())
+        background=self.scr[1775:1798,500:700]
+        enabled=float(np.ptp(background,axis=2).mean())>25 and float(background[...,1].mean())>65
+        return dict(status='ready' if red_pixels<15 else 'insufficient',counts=counts,gold=number(data[4]),cost=number(data[5]),
+                    stats=[int(t.replace(',','')) for r in data[6] if re.fullmatch(r'\d[\d,]*',t:=r['text']) and r['confidence']>=.9],
+                    relic=norm(texts(data[7])),enabled=enabled,red_pixels=red_pixels,raw=[[r['text'] for r in rs] for rs in data[:6]])
+
+    def upgrade(self,hero,stage):
+        before=self.enhance_state();shot=self.snap('before_stage_'+str(stage))
+        if before['status']=='max':self.event('max',hero=hero,stage=stage);return
+        can=affordable(before['counts'],before['gold'],before['cost'],before['enabled'],self.args.reserve_gold,self.args.gold_budget-self.spent)
+        if before['status']!='ready' or not can:
+            self.event('skip_materials_or_budget',hero=hero,stage=stage,before=before,screenshot=shot);return
+        if self.args.command!='run':
+            self.event('would_upgrade',hero=hero,stage=stage,before=before,screenshot=shot);return
+        if self.upgrades>=self.args.max_upgrades:raise Stop()
+        # Re-read everything immediately before spending; an unknown count never authorizes a tap.
+        self.refresh();check=self.enhance_state()
+        if any(before[k]!=check[k] for k in ('counts','gold','cost','stats','relic','enabled')):
+            self.event('unstable_before_spend',hero=hero,stage=stage);raise Stop()
+        self.event('upgrade_pending',hero=hero,stage=stage,before=before,screenshot=shot)
+        self.tap(540,1815,'재료·골드 확인 후 성물 강화 1회')
+        # Never repeat this spending tap if confirmation/animation is unknown.
+        for _ in range(16):
+            self.refresh(.8)
+            if self.page()=='enhance':
+                after=self.enhance_state()
+                if after['status']=='max':
+                    gold=number(self.read((702,10,928,62),4))
+                    if gold!=before['gold']-before['cost']:continue
+                elif after['gold']==before['gold']-before['cost'] and after['stats']!=before['stats']:gold=after['gold']
+                else:continue
+                self.spent+=before['cost'];self.upgrades+=1
+                self.event('upgraded',hero=hero,stage=stage,before=before,after=after,gold_after=gold,screenshot=self.snap('upgraded'))
+                return self.upgrade(hero,stage)
+        self.event('upgrade_unconfirmed',hero=hero,stage=stage,screenshot=self.snap('upgrade_unconfirmed'))
+        raise Stop()
+
+    def inspect_hero(self,hero):
+        if not self.open_relic():
+            self.event('no_relic_feature',hero=hero);self.return_hero();return
+        self.refresh(2)
+        # Select informational previews only; NEVER press equip/register/create.
+        # Left is the ordinary relic, right can be an owned ancient relic.
+        for side,x in (("ordinary",180),("ancient",880)):
+            self.tap(x,780,"성물 정보 선택: "+side);self.refresh(1.5)
+            p=self.page()
+            if p=='unowned':
+                self.event('unowned_relic',hero=hero,side=side,screenshot=self.snap('unowned'));continue
+            if p!='relic':
+                self.event('unavailable_relic_preview',hero=hero,side=side,screenshot=self.snap('preview_unavailable'))
+                # Unknown dialog must not lead to speculative back/upgrade taps.
+                raise Stop()
+            title=norm(texts(self.read((350,1350,825,1435))))
+            if not title:raise RuntimeError('성물 이름 확인 실패')
+            if title in self.visited_relics:
+                self.event('shared_relic_already_checked',hero=hero,relic=title);continue
+            centers=self.stages_on_display()
+            self.visited_relics.add(title)
+            for stage,cx in enumerate(centers,1):
+                self.refresh()
+                if self.locked_icon(cx):self.event('enhancement_not_open',hero=hero,stage=stage,relic=title);continue
+                if self.max_icon(cx):self.event('max',hero=hero,stage=stage,relic=title);continue
+                self.tap(cx,1025,'성물 강화 항목 '+str(stage))
+                self.refresh(1)
+                if self.page()!='enhance':
+                    self.event('stage_not_open',hero=hero,stage=stage,screenshot=self.snap('stage_not_open'));continue
+                self.upgrade(hero,stage)
+                self.back('성물 강화 항목 확인 완료');self.ensure('relic')
+        self.return_hero()
+
+    def run_batch(self):
+        self.deadline=time.monotonic()+self.args.max_minutes*60
+        self.ensure('hero')
+        for index in range(self.args.max_heroes):
+            self.check_stop();self.ensure('hero');hero=self.hero_identity()
+            if hero in self.visited:self.event('end_of_list',hero=hero);break
+            self.visited.add(hero);self.event('hero',index=index+1,hero=hero)
+            self.inspect_hero(hero)
+            if index+1<self.args.max_heroes:
+                self.tap(1020,268,'목록 순서의 다음 영웅');self.refresh(1)
+                if self.hero_identity()==hero:self.event('end_of_list',hero=hero);break
+        self.event('finished',heroes=len(self.visited),upgrades=self.upgrades,gold_spent=self.spent)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('command',choices=['inspect','scan','run'])
+    p.add_argument('--max-heroes',type=int,default=300)
+    p.add_argument('--max-upgrades',type=int,default=300)
+    p.add_argument('--gold-budget',type=int,default=100_000_000)
+    p.add_argument('--reserve-gold',type=int,default=10_000_000)
+    p.add_argument('--max-minutes',type=int,default=120)
+    args=p.parse_args()
+    if min(args.max_heroes,args.max_upgrades,args.gold_budget,args.max_minutes)<=0 or args.reserve_gold<0:p.error('limits must be positive')
+    lock=(HERE/'run.lock').open('w');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    if other_bots():raise SystemExit('다른 봇 실행 중 → 중지 후 실행')
+    b=Relic(args);b.deadline=time.monotonic()+args.max_minutes*60
+    try:
+        if args.command=='inspect':
+            b.grab();print(json.dumps(b.enhance_state() if b.page()=='enhance' else {'page':b.page()},ensure_ascii=False,indent=2));return
+        b.run_batch()
+    except Stop:b.event('stopped',upgrades=b.upgrades,gold_spent=b.spent)
+    except Exception as e:b.snap('error');b.event('error',message=str(e));raise
+
+if __name__=='__main__':main()

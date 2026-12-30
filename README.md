@@ -330,3 +330,21 @@ cd /Users/hyeonwoo/orca/7ds-auto-bots/tools
 
 **ADB 확인:** `/Applications/BlueStacks.app/Contents/MacOS/hd-adb -s 127.0.0.1:5555 shell echo hi`
 (포트가 다르면 `export RB_SERIAL=127.0.0.1:<포트>`)
+
+
+## 성물 자동 강화 (`relic/`)
+
+영웅 상세 화면에서 시작해 현재 영웅부터 목록 순서대로 소유 성물을 확인한다. 일반·고대 성물은 정보만 선택하며 장착/제작/구매/교환은 하지 않는다. 최대 강화·재료 부족·강화 미개방은 건너뛴다. 재료와 골드가 확인되지 않거나 강화 결과가 불명확하면 소비를 반복하지 않고 중지한다.
+
+```bash
+# 확인만: 재화 소비 없음
+.venv/bin/python relic/bot.py scan --max-heroes 5
+
+# 자동 강화: 골드 사용 1억 이하, 1천만 보존, 최대 300명/300회/120분
+.venv/bin/python relic/bot.py run
+
+# 중지
+ touch relic/stop
+```
+
+실행 옵션·다시 시작·기록 확인: [성물 강화 봇](relic/README.md). 골드 한도는 `--gold-budget`, 보존 골드는 `--reserve-gold`, 최대 강화 횟수는 `--max-upgrades`로 지정한다.
