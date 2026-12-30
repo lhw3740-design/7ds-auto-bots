@@ -98,6 +98,13 @@ class RelicTests(unittest.TestCase):
             b.resume_upgrade({'hero':'hero','relic':'test','stage':2,'before':{'relic':''}})
         b.tap.assert_not_called();b.finish_upgrade.assert_not_called()
 
+    @unittest.skipUnless(sys.platform=='darwin','macOS Vision OCR integration')
+    def test_growth_point_overlay_is_still_the_enhancement_result(self):
+        b=m.Relic(argparse.Namespace());b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[120:1810,300:930]=np.asarray(Image.open(Path(__file__).parent/'fixtures/thor_growth_result.png'))
+        self.assertEqual(b.page(),'enhance_result')
+        self.assertTrue(b.result_matches({'relic':'요르드의고대도끼','stats':[720,850,3000,1120,900,3300]}))
+
     def test_material_ratios_never_guess_unknown_digits(self):
         self.assertEqual(m.ratio([{'text':'1,234/80','confidence':1}]),(1234,80))
         for rows in ([],[{'text':'?2/80','confidence':1}],[{'text':'42/80','confidence':.5}],

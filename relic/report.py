@@ -22,7 +22,7 @@ def build(events):
     heroes={};relics={};progress={};sessions=collections.OrderedDict();pending={}
     for e in events:
         kind=e.get('event');session=e.get('session','unknown');hero=e.get('hero')
-        if hero:hero=re.sub(r'[\s\[\]()「」<>【】『』!！]','',hero)
+        if hero:hero=re.sub(r'[^0-9A-Za-z가-힣&]','',hero)
         sessions.setdefault(session,{'upgrades':0,'gold_spent':0})
         if session!=progress.get('session'):progress={'session':session,'state':'observed','heroes_completed':0}
         progress['updated']=e.get('time','')

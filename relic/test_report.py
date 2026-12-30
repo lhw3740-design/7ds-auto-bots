@@ -9,6 +9,10 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 def ev(kind,**kw):return dict(event=kind,session='s',time='now',**kw)
 
 class ReportTests(unittest.TestCase):
+    def test_title_decoration_noise_does_not_double_count_hero(self):
+        d=m.build([ev('hero',hero='[정의의/망치]천둥의신토르'),ev('hero',hero='[정의의망치]천둥의신토르')])
+        self.assertEqual(d['summary']['heroes_checked'],1)
+
     def test_shared_relic_is_not_counted_twice(self):
         rows=[ev('relic_observed',hero='A',relic='R',side='ordinary',crafted=True)]
         rows += [ev('max',hero='A',relic='R',stage=i) for i in (1,2,3)]

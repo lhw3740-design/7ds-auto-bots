@@ -136,6 +136,11 @@ class Relic(Device):
     def page(self):
         # Two invariant menu icons remain readable during character animation.
         if self.hero_menu():return 'hero'
+        # Completing all three stages overlays the title with a growth-point
+        # reward. The result's confirmation button remains unchanged.
+        ref=np.asarray(Image.open(HERE/'anchors/result_confirm.png').convert('RGB'),dtype=np.float32)
+        n,d=compare(self.scr[1715:1795,440:640],ref)
+        if n>.9 and d<25:return 'enhance_result'
         # Every navigation step is gated by exact UI words in the observed area.
         header=norm(texts(self.read((300,120,800,235))))
         if '강화완료' in header:return 'enhance_result'
@@ -252,8 +257,8 @@ class Relic(Device):
             if len(values)==6:return values
         return []
 
-    def enhance_state(self):
-        self.ensure('enhance')
+    def enhance_state(self,ensure=True):
+        if ensure:self.ensure('enhance')
         rows=self.read((300,1560,820,1660),2)
         if '성물강화를완료했습니다' in norm(texts(rows)):return {'status':'max'}
         image=self.image()
@@ -342,7 +347,7 @@ class Relic(Device):
                     self.tap(540,1755,'성물 강화 완료 확인(재소비 없음)');acknowledged=True
                 continue
             if page=='enhance':
-                after=self.enhance_state()
+                after=self.enhance_state(ensure=False)
                 if after['status']=='max':
                     gold=number(self.read((702,10,928,62),4))
                     if gold!=before['gold']-before['cost']:continue
