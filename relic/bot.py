@@ -69,6 +69,15 @@ class Relic(Device):
             self.next_pending=saved.get('next_pending',False)
             self.session=saved['session'];self.visited=set(saved.get('completed_heroes',[]))
             self.visited_relics=set(saved.get('completed_relics',[]));self.spent=saved.get('gold_spent',0);self.upgrades=saved.get('upgrades',0)
+        if getattr(args,'resume',False) and self.events.exists():
+            # Journal is authoritative if the process stopped between writing a
+            # successful result and updating the navigation checkpoint.
+            successes=[]
+            for line in self.events.read_text().splitlines():
+                try:e=json.loads(line)
+                except json.JSONDecodeError:continue
+                if e.get('session')==self.session and e.get('event')=='upgraded':successes.append(e)
+            self.upgrades=len(successes);self.spent=sum(e['before']['cost'] for e in successes)
         self.completed_relics=set(self.visited_relics)
         self.resume_phase=saved.get('status') if getattr(args,'resume',False) and self.checkpoint.exists() else None
 

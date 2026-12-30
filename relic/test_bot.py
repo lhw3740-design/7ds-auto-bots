@@ -111,7 +111,7 @@ class RelicTests(unittest.TestCase):
         b.visited={'A'};b.visited_relics=set();b.completed_relics=set();b.context={};b.next_pending=False
         b.upgrades=2;b.spent=10000000;b.ensure=Mock();b.return_hero=Mock();b.check_stop=Mock()
         b.event=Mock();b.save_checkpoint=Mock();b.inspect_hero=Mock();b.hero_identity=Mock(side_effect=['B','B','A'])
-        b.next_hero=Mock(return_value=True)
+        b.next_hero=Mock(return_value=True);b.pending_upgrade=Mock(return_value=None)
         b.run_batch();b.inspect_hero.assert_called_once_with('B')
         self.assertEqual(b.visited,{'A','B'});self.assertEqual(b.spent,10000000)
         self.assertEqual(b.event.call_args.args[0],'finished')
