@@ -110,6 +110,25 @@ class Relic(Device):
             if self.page()==page:return
         self.snap('unknown_'+page);raise RuntimeError('expected '+page+', observed '+self.page())
 
+    def navigate_to(self,source,target,x,y,label):
+        for attempt in range(3):
+            self.refresh(.3);p=self.page()
+            if p==target:return
+            if p!=source:
+                self.ensure(target);return
+            self.tap(x,y,label+(' (다시)' if attempt else ''))
+            for _ in range(5):
+                self.refresh(.5)
+                if self.page()==target:return
+        self.snap('navigation_not_changed');raise RuntimeError('navigation failed: '+source+' → '+target)
+
+    def next_hero(self,hero):
+        for attempt in range(3):
+            self.ensure('hero');self.tap(1020,268,'목록 순서의 다음 영웅'+(' (다시)' if attempt else ''))
+            self.refresh(.8)
+            if self.hero_identity()!=hero:return True
+        self.snap('next_hero_unchanged');return False
+
     def hero_identity(self):
         rows=self.read((285,190,915,345),2)
         name=norm(texts(rows))
@@ -127,7 +146,7 @@ class Relic(Device):
         self.ensure('hero')
 
     def open_relic(self):
-        self.ensure('hero');self.tap(885,1790,'옷장');self.ensure('costume')
+        self.navigate_to('hero','costume',885,1790,'옷장')
         # Some new heroes have no relic feature at all. Never tap their store.
         label=norm(texts(self.read((910,1060,1040,1110),3)))
         if label!='성물':return False
@@ -270,9 +289,9 @@ class Relic(Device):
             self.context={'hero':hero}
             self.next_pending=True
             self.event('hero_complete',hero=hero,completed=len(self.visited));self.save_checkpoint('hero_complete')
-            self.tap(1020,268,'목록 순서의 다음 영웅');self.refresh(.7)
+            changed=self.next_hero(hero)
             self.next_pending=False;self.save_checkpoint()
-            if self.hero_identity()==hero:self.event('end_of_list',hero=hero);break
+            if not changed:self.stop_reason='다음 영웅 이동 확인 실패';raise Stop()
         else:
             self.stop_reason='hero_limit';raise Stop()
         self.context={};self.save_checkpoint('finished')
