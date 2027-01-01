@@ -21,7 +21,7 @@ ART = [
     (name[5], core.card_feat(a)) for name, a in T.items() if name.startswith("card_")
 ]
 XS = [136 + round(118.6 * i) for i in range(8)]
-SLOTS = {4: (296, 430, 565, 700), 3: (365, 500, 635), 2: (432, 566)}
+SLOTS = {4: (296, 430, 565, 700), 3: (365, 500, 635), 2: (432, 566), 1: (500,)}
 # m/s 마엘·에스카노르 단일, a/f 전체, t/b 엘리자베스, h/g 엘라테,
 # p/c 류드시엘. L/G 이동 시도용 필살기, M/E 공격 필살기.
 SINGLES = "msph"
@@ -84,7 +84,22 @@ def slots(s, count):
     )
 
 
+def prompt_slots(s):
+    # The centre of each slot is obscured by the move/pass instruction.
+    rows = np.r_[:34, 106:150]
+    for n in (4, 3, 2, 1):
+        if all(
+            core.compare(s[1405:1555, x : x + 86][rows], T["slot"][rows])[0] > 0.68
+            for x in SLOTS[n]
+        ):
+            return n
+    return 0
+
+
 def ready(s):
+    # The middle two of four slots overlap the two-hero layout.
+    if slots(s, 4) in (".eee", "..ee", "...e"):
+        return 0
     for count in (4, 3, 2):
         if (
             slots(s, count) == "e" * count
@@ -123,6 +138,18 @@ def swap(hand, priority):
                 continue
             for j in (i - 1, i + 1):
                 if 0 <= j < 8 and hand[j] not in "_-" + k:
+                    return i, j
+    # Petrification may separate all active cards (c__p_b__). Slide
+    # across locked cards only, never onto a dark or empty slot.
+    for k in priority:
+        for i, label in enumerate(hand):
+            if label != k:
+                continue
+            for step in (-1, 1):
+                j = i + step
+                while 0 <= j < len(hand) and hand[j] == "_":
+                    j += step
+                if 0 <= j < len(hand) and hand[j] not in "-" + k:
                     return i, j
     return None
 
@@ -322,6 +349,8 @@ class Rat(core.Bot):
                     i = choose(hand, "Ggc")
             else:
                 i = plan(p, t, hp, moved, hand, left, hits, ult)
+            if i < 0 and hand.count("_") >= 3 and "c" in hand:
+                i = hand.rindex("c")
             if i >= 0:
                 if not moved and hand[i] in SINGLES:
                     s = self.target(s, kill if floor == 2 or hp[kill] > 0 else 1)
@@ -466,15 +495,35 @@ class Rat(core.Bot):
                 if moved is None:
                     return "missing pillar"
                 time.sleep(3)
-            elif matches(s, "locked", 0.77, 46):
-                # The move-or-pass prompt obscures slot borders.
+            elif matches(s, "locked", 0.77, 46) or matches(s, "hidden", 0.74, 50):
+                # A petrified hand cannot play cards. With no target the game
+                # likewise requests an explicit move or pass. Verify each slot.
+                name = "locked" if matches(s, "locked", 0.77, 46) else "hidden"
+                n = prompt_slots(s)
                 check = self.frame()
                 if (
-                    matches(check, "locked", 0.77, 46)
-                    and not auto(check)
+                    n
+                    and prompt_slots(check) == n
+                    and matches(check, name, 0.74, 50)
                     and phase(check) == p
+                    and hud(check)
+                    and not auto(check)
+                    and (name == "locked" or max(read(check)[0]) < 0)
                 ):
-                    self.press(540, 1475, 1)
+                    if n <= 2:
+                        return "lost two"
+                    self.log(f"{f}층 {name} 행동 불가 {n}칸")
+                    for j, x in enumerate(SLOTS[n]):
+                        if j:
+                            check = self.frame()
+                            if (
+                                not hud(check)
+                                or auto(check)
+                                or phase(check) != p
+                                or slots(check, n)[j] != "e"
+                            ):
+                                break
+                        self.press(x + 43, 1475, 1)
             else:
                 time.sleep(0.45)
         raise RuntimeError("30분 초과")

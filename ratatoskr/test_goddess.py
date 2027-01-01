@@ -74,6 +74,25 @@ class GoddessTests(unittest.TestCase):
         s[1690:1820, g.XS[6] - 45 : g.XS[6] + 45] = g.T["card_G"]
         self.assertFalse(g.Rat.confirm_locked(bot, 4, 1, 3))
 
+    def test_separated_cards(self):
+        self.assertEqual(g.swap("c__p_b__", "cp"), (0, 3))
+        self.assertIsNone(g.swap("c_-p----", "cp"))
+
+    def test_partial_turn_not_two_heroes(self):
+        s = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        for x in g.SLOTS[4][1:]:
+            s[1405:1555, x : x + 86] = g.T["slot"]
+        self.assertEqual(g.ready(s), 0)
+        self.assertEqual(g.slots(s, 4), ".eee")
+
+    def test_obscured_slots(self):
+        for n in (4, 3, 2, 1):
+            s = np.zeros((1920, 1080, 3), dtype=np.uint8)
+            for x in g.SLOTS[n]:
+                s[1405:1555, x : x + 86] = g.T["slot"]
+            g.region(s, "hidden")[:] = g.T["hidden"]
+            self.assertEqual(g.prompt_slots(s), n)
+
     def test_templates(self):
         s = np.zeros((1920, 1080, 3), dtype=np.uint8)
         self.assertEqual(g.phase(s), 0)
