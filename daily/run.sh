@@ -17,4 +17,10 @@ for b in ../ratatoskr ../surt; do
   if [ -f "$b/run.state" ]; then echo "다른 봇($b)이 진행 중(run.state 있음) → 먼저 멈추세요 (./stop_bot.sh)"; exit 1; fi
 done
 if pgrep -f "daily_bot.py run" >/dev/null; then echo "일일 봇이 이미 돌고 있음"; exit 1; fi
-exec python3 daily_bot.py run "$@"
+for python in ../.venv/bin/python python3 "$HOME/miniconda3/bin/python3"; do
+  if "$python" -c 'import numpy, PIL' 2>/dev/null; then
+    exec "$python" daily_bot.py run "$@"
+  fi
+done
+echo "Python 3, numpy, Pillow가 필요합니다." >&2
+exit 1

@@ -74,6 +74,13 @@ class MissionTests(unittest.TestCase):
         b.scr[380:428,660:850]=0
         self.assertIsNone(b.mission_link())
 
+    def test_daily_above_weekly_after_sales(self):
+        b=Bot.__new__(Bot);b.v=vision.Vision();b.scr=np.zeros((1920,1080,3),np.float32)
+        b.scr[300:620,600:1080]=np.asarray(Image.open(Path(__file__).parent/'testdata/mission_home_0101.png'))
+        self.assertLess(abs(b.mission_link()[1]-381),6)
+        b.scr[350:416,660:850]=0
+        self.assertIsNone(b.mission_link())
+
     def test_missing_link_never_taps_guessed_position(self):
         b=Bot.__new__(Bot);b.grab=Mock();b.has=Mock(return_value=False)
         b.go_main=Mock();b.mission_link=Mock(return_value=None);b.snap=Mock();b.tap=Mock()

@@ -300,17 +300,21 @@ tail -f eikthyrnir/farm/log.txt
 ```
 cd /Users/hyeonwoo/orca/7ds-auto-bots/daily
 ```
-매출 정산 → 기사단 출석 → 사라스 6층 소탕 → 순찰대 → 소환전·섬멸전 6종(인듀라 Extreme, 나머지 Hell, 첫 줄 추천 AI 초대) → 친구 코인 → 일일 임무 확인.
+매출 정산 → 기사단 출석 → 사라스 6층 소탕 → 순찰대 → 소환전·섬멸전 6종(인듀라 Extreme, 나머지 Hell, 첫 줄 추천 AI 초대) → 할인 식재료 → 친구 코인 → 일일 임무 확인.
 주점(메인) 화면에서 시작. Python3 + numpy + Pillow.
 
 | 명령 | 동작 |
 |---|---|
 | `./run.sh` | 전체 실행. 오늘 이미 끝낸 작업은 건너뜀(`state/날짜.json`) |
-| `./run.sh --only guild,friends` | 고른 작업만 (sales, guild, sarasu, patrol, annihil, friends, mission) |
+| `./run.sh --only guild,friends` | 고른 작업만 (sales, ale, guild, gacha, sarasu, patrol, annihil, ingredients, friends, mission) |
+| `./run.sh --only annihil` | 섬멸전 순회 후 오늘 승리 기록이 있으면 할인 식재료 구매 |
+| `./run.sh --only ingredients` | 오늘 섬멸전 승리 후 미구매 마을만 방문. 정가 또는 수량·금액 불일치 시 중단 |
 | `./run.sh --dry` | 시험 실행: 소탕 시작·섬멸전 진행 직전에 취소 |
 | `./run.sh --force` | 오늘 기록 무시하고 다시 |
 | `./stop.sh` | 멈추기 (또는 실행 창에서 Ctrl+C) |
 | `python3 daily_bot.py detect` | 지금 화면에서 인식되는 것 |
+
+섬멸전 승리 후 1시간 동안 바냐·달말리·역참 타라·바이젤·오단·리오네스 성에서 식재료를 마을별 7종 × 20개씩 구매한다. 일괄구매 금액은 **마을당 28만 골드, 총 168만 골드**다. 다이아는 쓰지 않는다. `--force`도 당일 구매 기록을 유지한다. `--dry`는 결제하지 않는다.
 
 진행: `tail -f log.txt`, 막힌 화면은 `frames/`. 상세: `daily/CLAUDE.md`
 

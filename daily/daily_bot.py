@@ -4,7 +4,7 @@
 순서: 매출 정산 → AD BONUS 무료 룰렛 5회 → 기사단 출석 → SP던전 요새 첨탑 사라스 소탕(MAX)
       → 순찰대 보상·자동 편성·역참 타라 파견 → 소환전 소탕 → 섬멸전 Hell 6종(AI 초대: 검색 메뉴의 추천 AI 첫 줄)
       → 친구 우정 코인 모두 보내기 → 일일 임무 화면 열어서 확인.
-규칙: 구매·다이아 금지(누르는 버튼은 위 녹화에서 사용자가 누른 것뿐), 섬멸전에서 지면 그 보스는 건너뜀.
+규칙: 다이아 사용 금지, 구매는 할인 식재료 7종만 허용, 섬멸전에서 지면 그 보스는 건너뜀.
 오늘 끝낸 작업은 state/<날짜>.json에 적어 두고 다시 돌려도 건너뛴다(--force로 무시). 게임 일일 초기화 = 자정.
 
 사용:
@@ -18,6 +18,7 @@ import os, sys, time, json, struct, subprocess, datetime
 import numpy as np
 from PIL import Image
 import vision
+import village_shop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADB = os.environ.get("RB_ADB", "/Applications/BlueStacks.app/Contents/MacOS/hd-adb")
@@ -28,7 +29,7 @@ STATE_DIR = os.path.join(HERE, "state")
 STOP = os.path.join(HERE, "stop")
 
 # adbonus: 12-10부터 AD BONUS 아이콘이 뽑기 화면(다이아 뽑기 버튼)으로 연결 → 사용자 요청으로 기본 순서에서 뺌(--only adbonus로만)
-TASKS = ["sales", "ale", "guild", "gacha", "sarasu", "patrol", "annihil", "friends", "mission"]
+TASKS = ["sales", "ale", "guild", "gacha", "sarasu", "patrol", "annihil", "ingredients", "friends", "mission"]
 # 섬멸전 보스: 사용자가 한 순서, 섬멸전 화면에서 카드 위치
 BOSSES = [("인듀라", 887, 1250), ("원초의마신", 553, 1250), ("벨모스", 187, 1250),
           ("하우렉스", 887, 700), ("회색마신", 553, 700), ("붉은마신", 203, 700)]
@@ -214,7 +215,10 @@ class Bot:
 
     def done(self, key, val=True):
         self.state[key] = val
-        json.dump(self.state, open(self.state_path, "w"), ensure_ascii=False, indent=1)
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.state, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.state_path)
 
     # ---------- 작업 ----------
     def t_sales(self):
@@ -363,6 +367,9 @@ class Bot:
         if left: log("  섬멸전 남은 보스: " + ", ".join(left) + " → 다음 실행에서 다시"); return False
         return True
 
+    def t_ingredients(self):
+        return village_shop.Route(self, log).run()
+
     def boss(self, name, bx, by):
         diff = DIFF.get(name, "hell")
         if not self.wait(["annihil"], 30): self.go_main(); self.open_quest(); self.tap(437, 1425);
@@ -430,9 +437,19 @@ class Bot:
     def wait_ai_search(self):
         """12-24 패치: EVENT 동료 탭 아래 두 번째 메뉴가 기존 AI 검색이다."""
         screen = self.wait(["search", "ai_event_menu"], 6, dismiss=False)
-        if screen == "ai_event_menu":
+        for _ in range(2):
+            if screen != "ai_event_menu":
+                break
+            time.sleep(.8)
+            self.grab()
+            if self.has("search"):
+                return True
+            if not self.has("ai_event_menu"):
+                return False
             self.tap(105, 710, "EVENT 아래 두 번째 메뉴(기존 AI 검색)")
-            screen = self.wait(["search"], 8, dismiss=False)
+            screen = self.wait(["search"], 5, dismiss=False)
+            if not screen and self.has("ai_event_menu"):
+                screen = "ai_event_menu"
         return screen == "search"
 
     def fight(self, name):
@@ -479,6 +496,9 @@ class Bot:
     def mission_link(self):
         # Old 0.65 match selected the similar weekly title at y503. Prefer the
         # current daily lettering; verify destination, never trust a guessed tap.
+        # Match the question mark and 일일 without the shared 임무 suffix.
+        hit=self.v.find_x(self.scr,"mission_daily_q",250,620,x0=660,x1=800,step=2,ncc=.88)
+        if hit:return hit
         hit=self.v.find_x(self.scr,"mission_btn_air",250,620,x0=660,x1=850,step=2,ncc=.88)
         if hit:return hit
         return self.v.find_x(self.scr,"mission_btn",150,700,x0=600,step=2,ncc=.85)
@@ -637,7 +657,7 @@ class Bot:
         log("실행 코드: %s / 일일 기록: %s" % (os.path.abspath(__file__),self.state_path))
         log("=== 일일 봇 시작 (%s) ===" % (",".join(only) if only else "전체"))
         for t in TASKS:
-            if only and t not in only: continue
+            if only and t not in only and not (t == "ingredients" and "annihil" in only): continue
             # mission(일일 임무 화면 띄우기)은 마지막 결과 확인용이라 매번 함(사용자 12-11)
             if t != "mission" and self.state.get(t) is True and not self.force: log("[%s] 오늘 이미 함 → 건너뜀" % t); continue
             log("[%s] 시작" % t)
@@ -652,16 +672,21 @@ class Bot:
                 try: self.go_main()
                 except Stop: raise
         names = {"ale": "바냐 에일", "gacha": "무료 뽑기", "sales": "매출 정산", "adbonus": "AD BONUS", "guild": "기사단 출석", "sarasu": "사라스 소탕", "patrol": "순찰대",
-                 "annihil": "섬멸전", "friends": "친구 코인", "mission": "일일 임무"}
+                 "annihil": "섬멸전", "ingredients": "할인 식재료", "friends": "친구 코인", "mission": "일일 임무"}
         log("--- 오늘 결과 ---")
         if getattr(self, "inv_full", False): log("  ※ 아이템 창고 가득 참 — 정리해야 섬멸전 진행 가능")
         for t in TASKS:
             log("  %-10s %s" % (names.get(t, t), "완료" if self.state.get(t) is True else "안 됨"))
         b = self.state.get("bosses", {})
         if b: log("  섬멸전: " + ", ".join("%s %s" % (n, {"win": "승", "lose": "패", "done": "이미 함"}.get(b.get(n), "남음")) for n, _, _ in BOSSES))
+        towns = self.state.get("ingredient_towns", {})
+        if towns:
+            count = sum(v == "bought" for v in towns.values())
+            log("  식재료 구매 %d/6곳, %s골드" % (count, format(count * 280000, ",")))
+            log("  " + ", ".join(t + " " + {"bought":"구매", "sold":"매진", "pending":"결제 확인 필요"}.get(towns.get(t), "미완료") for t in village_shop.TOWNS))
         log("  무료 뽑기: %d/2 (봇이 한 횟수)" % self.state.get("gacha_n", 0))
         log("  돌림판: %d/5" % self.state.get("roulette", 0))
-        log("=== 일일 봇 끝 (화면: 일일 임무) ===")
+        log("=== 일일 봇 끝 ===")
 
 
 def main():
