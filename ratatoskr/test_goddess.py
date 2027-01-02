@@ -7,6 +7,30 @@ from ratatoskr import goddess as g
 
 
 class GoddessTests(unittest.TestCase):
+    def test_charge_next(self):
+        self.assertEqual(g.charge_order("cpghttms", "", {"G": 4, "L": 1}), "ghpc")
+        self.assertEqual(g.charge_order("cpghttms", "", {"G": 5, "L": 1}), "cpgh")
+        self.assertEqual(g.charge_order("cpghttms", "L", {}), "ghpc")
+        self.assertEqual(g.charge_order("cpghttms", "G", {"G": 4, "L": 1}), "cpgh")
+
+    def test_pips(self):
+        s = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        self.assertIsNone(g.gauge(s, "L"))
+        for i in range(5):
+            x = 860 + 28 * i
+            s[980:1006, x : x + 26] = g.T["pip_full" if i < 3 else "pip_empty"]
+        self.assertEqual(g.gauge(s, "L"), 3)
+
+    def test_only_one_movement_ult(self):
+        for moved in (True, False):
+            for used, remaining in (("G", "L"), ("L", "G")):
+                self.assertEqual(
+                    g.plan(
+                        2, 5, [-1, -1, -1], moved, "-______" + remaining, 1, 0, used
+                    ),
+                    -1,
+                )
+
     def test_auto(self):
         self.assertEqual(
             [[g.native(f, p) for p in (1, 2, 3)] for f in (1, 2, 3)],

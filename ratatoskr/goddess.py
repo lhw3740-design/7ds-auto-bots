@@ -171,6 +171,44 @@ def swap(hand, priority):
     return None
 
 
+def gauge(s, hero):
+    """Locate five pips by their outlines. Portraits move with the camera."""
+    x0, x1 = (548, 790) if hero == "G" else (790, 1080)
+    # Search a 2px grid, then require four or more consistent icons.
+    region = s[870:1110:2, x0:x1:2].astype(np.float32)
+    patches = np.lib.stride_tricks.sliding_window_view(region, (13, 13), axis=(0, 1))
+    scores = []
+    for key in ("pip_empty", "pip_full"):
+        ref = T[key][::2, ::2].transpose(2, 0, 1).astype(np.float32)
+        scores.append(
+            np.abs(patches[..., 1::3, 1::3] - ref[:, 1::3, 1::3]).mean(axis=(2, 3, 4))
+        )
+    distance = np.minimum(*scores)
+    best = None
+    for spacing in (14, 13.5, 14.5):
+        offsets = np.rint(np.arange(5) * spacing).astype(int)
+        width = distance.shape[1] - offsets[-1]
+        total = sum(distance[:, x : x + width] for x in offsets)
+        y, x = np.unravel_index(total.argmin(), total.shape)
+        if best is None or total[y, x] < best[0]:
+            best = total[y, x], y, x + offsets
+    error, y, cols = best
+    full = scores[1][y, cols] < scores[0][y, cols]
+    if error > 230 or np.any(full[1:] & ~full[:-1]):
+        return None
+    return int(full.sum())
+
+
+def charge_order(hand, ult, levels):
+    # Don't spend another move charging a queued or already full ultimate.
+    def score(k):
+        if k in hand or k == ult or levels.get(k) == 5:
+            return -1
+        return levels.get(k) or 0
+
+    return "ghpc" if score("G") > score("L") else CHARGE
+
+
 def plan(p, t, hp, moved, hand, left, hits, ult, weak_open=False):
     """Return card index, or -1 to build gauge. Never queue a second lethal hit."""
     kill = 2 if p == 2 else 0
@@ -191,7 +229,7 @@ def plan(p, t, hp, moved, hand, left, hits, ult, weak_open=False):
         ):
             return hand.rindex("g")
         # Keep L/G for the following phase while the boss is on the correct side.
-        return choose(hand, BURST + ("GL" if hp[1] <= 0 else ""))
+        return choose(hand, BURST + ("GL" if hp[1] <= 0 and not ult else ""))
     if p == 1 and t == 1 and "c" in hand:
         return choose(hand, "c") if left == 1 else -1
     if hp[kill] > 0:
@@ -400,6 +438,14 @@ class Rat(core.Bot):
                 moved = True
             elif hp[2 - kill] <= 0:
                 return None
+        if floor == 3 and hp[2 - kill] > 0:
+            moved = False
+        # A visible centre and protected side mean the boss is on the wrong side.
+        target = kill if floor == 2 or hp[kill] > 0 or hp[1] > 0 else 1
+        levels = {}
+        if floor == 3 and count == 4 and not moved:
+            levels = {k: gauge(s, k) for k in "GL"}
+            self.log(f"게이지 {levels}")
         if moved:
             r, g, b = s[1270:1340, 510:570].astype(int).transpose(2, 0, 1)
             if ((r > g + 70) | (b > g + 70)).sum() > 420:
@@ -419,7 +465,7 @@ class Rat(core.Bot):
             if kill is not None:
                 s = self.target(s, kill)
         else:
-            s = self.target(s, kill if hp[kill] > 0 else 1)
+            s = self.target(s, target)
         hits = 0
         weak_open = False
         ult = ""
@@ -442,16 +488,18 @@ class Rat(core.Bot):
                 i = hand.rindex("c")
             if i >= 0:
                 if not moved and hand[i] in SINGLES:
-                    s = self.target(s, kill if floor == 2 or hp[kill] > 0 else 1)
+                    s = self.target(s, target)
                     if cards(s, count) != hand:
                         continue
                 self.log(f"{left}칸 {hand} 사용 {hand[i]}@{i}")
                 self.press(XS[i], 1750, 1.35)
             else:
-                priority = "ghpc" if ult == "L" or "L" in hand else CHARGE
+                priority = charge_order(hand, ult, levels) if floor == 3 else CHARGE
                 pair = swap(hand, priority + "msbtafMEGL")
                 if pair:
                     a, b = pair
+                    if levels:
+                        self.log(f"{left}칸 충전 {hand[a]}@{a} → {b}")
                     self.check_stop()
                     core.adb(
                         "shell",
@@ -490,7 +538,13 @@ class Rat(core.Bot):
                     break
             else:
                 s = self.frame()
-            if slots(s, count).count("e") < left and i >= 0:
+            if slots(s, count).count("e") >= left:
+                continue
+            action = hand[i] if i >= 0 else (hand[pair[0]] if pair else "")
+            for hero, skills in (("G", "gh"), ("L", "cp")):
+                if action in skills and levels.get(hero) is not None:
+                    levels[hero] = min(5, levels[hero] + 1)
+            if i >= 0:
                 if (
                     floor == 3
                     and p == 2
