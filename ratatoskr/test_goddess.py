@@ -31,6 +31,12 @@ class GoddessTests(unittest.TestCase):
                     -1,
                 )
 
+    def test_centre_reticle(self):
+        self.assertEqual(g.attack_target([-1, 1, 94], 0), 1)
+        self.assertEqual(g.attack_target([98, 1, -1], 2), 1)
+        self.assertEqual(g.attack_target([-1, 94, 94], 0), 0)
+        self.assertEqual(g.attack_target([98, -1, 1], 2), 2)
+
     def test_auto(self):
         self.assertEqual(
             [[g.native(f, p) for p in (1, 2, 3)] for f in (1, 2, 3)],

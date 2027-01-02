@@ -305,6 +305,12 @@ def confirm_stumps(s, hp):
     return hp
 
 
+def attack_target(hp, kill):
+    # The cyan boss reticle can look like a 1% centre stump (P1 T7).
+    # Only redirect to the vacant side with a clear centre health bar.
+    return kill if hp[kill] > 0 or hp[1] > 1 else 1
+
+
 def floor_two(hp, p=2):
     # At 1 HP the bar rounds down to zero. A missing bar is -1.
     side = next((z for z in (2, 0) if hp[z] >= 0), None)
@@ -441,7 +447,7 @@ class Rat(core.Bot):
         if floor == 3 and hp[2 - kill] > 0:
             moved = False
         # A visible centre and protected side mean the boss is on the wrong side.
-        target = kill if floor == 2 or hp[kill] > 0 or hp[1] > 0 else 1
+        target = kill if floor == 2 else attack_target(hp, kill)
         levels = {}
         if floor == 3 and count == 4 and not moved:
             levels = {k: gauge(s, k) for k in "GL"}
