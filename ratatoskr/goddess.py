@@ -100,9 +100,17 @@ def ready(s):
     # The middle two of four slots overlap the two-hero layout.
     if slots(s, 4) in (".eee", "..ee", "...e"):
         return 0
-    for count in (4, 3, 2):
+    for count in (4, 3, 2, 1):
+        # During skill playback an isolated card on the far left and a
+        # dark subtitle can look like one remaining slot. Require an actual
+        # right-aligned hand before giving up for fallen heroes.
+        if count <= 2 and (
+            s[1690:1820, 91:181].std() > 32 or cards(s, 2)[4:].count("-") > 1
+        ):
+            continue
         if (
-            slots(s, count) == "e" * count
+            (count != 1 or slots(s, 3) == ".e." and s[1700:1800, 90:425].mean() < 70)
+            and slots(s, count) == "e" * count
             and cards(s, count).count("-") <= 9 - 2 * count
         ):
             return count
@@ -124,7 +132,7 @@ def read(s):
 
 
 def native(f, p):
-    return f == 1 or (f == 2 and p in (1, 3))
+    return f == 1 or (f == 2 and p == 1)
 
 
 def choose(hand, priority):
@@ -151,13 +159,37 @@ def swap(hand, priority):
                     j += step
                 if 0 <= j < len(hand) and hand[j] not in "-" + k:
                     return i, j
+    # An unclassified card can separate two positively identified
+    # endpoints. Do not use the unknown slot as a source or destination.
+    if hand.endswith("-") or hand.lstrip("-").count("-") > 1:
+        return None
+    for k in priority:
+        if k in hand:
+            for j, label in enumerate(hand):
+                if label not in "_-" + k:
+                    return hand.index(k), j
     return None
 
 
-def plan(p, t, hp, moved, hand, left, hits, ult):
+def plan(p, t, hp, moved, hand, left, hits, ult, weak_open=False):
     """Return card index, or -1 to build gauge. Never queue a second lethal hit."""
     kill = 2 if p == 2 else 0
     if moved:
+        # At the end of a long P3 the two saved ults can block draws
+        # for many turns. Cycle them only after the centre is gone.
+        if p == 3 and hp[1] < 0 and t >= 9 and not ult and ("G" in hand or "L" in hand):
+            return choose(hand, "GL")
+        # Use one support slot before attacking when petrified or deep in P2.
+        if left >= 3 and hand.count("_") >= 2 and "c" in hand:
+            return hand.rindex("c")
+        if (
+            left == 4
+            and p in (2, 3)
+            and t >= 4
+            and "g" in hand
+            and not any(k in hand for k in "ME")
+        ):
+            return hand.rindex("g")
         # Keep L/G for the following phase while the boss is on the correct side.
         return choose(hand, BURST + ("GL" if hp[1] <= 0 else ""))
     if p == 1 and t == 1 and "c" in hand:
@@ -165,23 +197,82 @@ def plan(p, t, hp, moved, hand, left, hits, ult):
     if hp[kill] > 0:
         # Four stuck attempts followed t. Neither Elizabeth card is safe on a pillar.
         cap = min(3, (hp[kill] + 39) // 40) if p == 3 else 1
+        # P2: p dealt 29–41% in the failed run. Open with it only
+        # against a full stump and follow with one more single.
+        if (
+            p == 2
+            and hp[kill] >= 90
+            and not hits
+            and "p" in hand
+            and not any(k in hand for k in "ms")
+            and sum(hand.count(k) for k in "ph") >= 2
+            and left == 2
+        ):
+            return hand.rindex("p")
+        if weak_open:
+            cap = 2
         if hits < cap and left <= cap - hits:
-            return choose(hand, SINGLES + "cg")
+            return choose(
+                hand, SINGLES + ("L" if p == 2 and hp[kill] < 40 else "") + "cg"
+            )
+        if p == 2 and left == 3 and "g" in hand and t >= 2:
+            return hand.rindex("g")
         if left == cap - hits + 1 and "c" in hand:
             return hand.rindex("c")
     else:
         if not ult and any(k in hand for k in "LG"):
             return choose(hand, "LG")
+        # Rotate extra singles into the centre to free draw space for
+        # L/G while the boss is still there. Never attack after an ult.
+        if (
+            p == 2
+            and not ult
+            and left == 2
+            and sum(hand.count(k) for k in "msphgc") >= 2
+        ):
+            return choose(hand, "cgmsph")
         # An attack after an ult may switch to the only remaining pillar.
         if left == 1:
             return choose(hand, "gc" if ult else "gchpms")
     return -1
 
 
-def floor_two(hp):
+def floor_two_card(p, hp, burst, side, hand, hits):
+    # F2 P3 timed out on AUTO. Break side stumps under the damage cap;
+    # do not waste an attack on the middle while a side is exposed.
+    if burst:
+        if p == 3 and max(hp) < 0:
+            return choose(hand, "MELaftbmsphGcg")
+        return choose(hand, "MEaftbmsphLGcg")
+    if side is not None:
+        limit = min(3, (hp[side] + 32) // 33) if p == 3 else 1
+        if hits < max(1, limit):
+            return choose(hand, "msphgcG")
+    return choose(hand, "Ggc")
+
+
+def confirm_stumps(s, hp):
+    # One remaining hit point rounds down to zero. The turquoise spiral
+    # distinguishes a surviving stump from the black bar under the boss.
+    hp = hp.copy()
+    for z, x in enumerate((255, 440, 625)):
+        if hp[z] == 0:
+            r, g, b = s[645:775, x - 65 : x + 65].transpose(2, 0, 1)
+            hp[z] = (
+                1
+                if ((r < 165) & (g > 170) & (b > 198)).sum() > 2450
+                and (z != 1 or (hp[0] < 0 or hp[2] < 0))
+                else -1
+            )
+    return hp
+
+
+def floor_two(hp, p=2):
     # At 1 HP the bar rounds down to zero. A missing bar is -1.
     side = next((z for z in (2, 0) if hp[z] >= 0), None)
-    return hp[1] < 0, side
+    # In P3 the remaining centre stump must also be broken. Waiting
+    # for it to disappear led to eight turns with no attack on loop 6.
+    return hp[1] < 0 or (p == 3 and side is None), side
 
 
 def entry(s):
@@ -242,7 +333,14 @@ class Rat(core.Bot):
                 self.log("보유 행동력 물약 1개 사용")
                 self.press(540, 1443, 2)
                 self.wait_for(entry, 6, "물약 사용 후 입장 화면 불일치")
-                self.press(540, 1820, 1)
+                self.press(540, 1820, 2)
+                # Refill animation can swallow START. Never retry a potion
+                # purchase or tap at this coordinate on the floor list.
+                if entry(self.frame()):
+                    time.sleep(0.6)
+                    if entry(self.frame()):
+                        self.log("물약 사용 후 입장 버튼 재확인")
+                        self.press(540, 1820, 1)
                 break
             time.sleep(0.35)
 
@@ -282,18 +380,12 @@ class Rat(core.Bot):
     def turn(self, s, p, t, count, moved, floor):
         kill = 2 if p == 2 else 0
         hp, _ = read(s)
+        hp = confirm_stumps(s, hp)
         self.log(f"P{p} T{t} hp={hp} hand={cards(s, count)}")
         # F2 differs from F3. Burst while the boss occupies centre.
         # When the centre stump reappears, preserve it and only hit sides.
         if floor == 2:
-            # A black bar can also be the boss marker. Confirm zero-HP
-            # stumps with their turquoise spiral before acting on them.
-            for z, x in enumerate((255, 440, 625)):
-                if hp[z] == 0:
-                    r, g, b = s[645:775, x - 65 : x + 65].transpose(2, 0, 1)
-                    if ((r < 165) & (g > 170) & (b > 198)).sum() < 2450:
-                        hp[z] = -1
-            moved, kill = floor_two(hp)
+            moved, kill = floor_two(hp, p)
         # A centre pillar proves movement only if the intended side is now vacant.
         if floor == 3 and hp[1] > 0 and hp[2 - kill] <= 0:
             moved = True
@@ -301,6 +393,7 @@ class Rat(core.Bot):
             time.sleep(0.65)
             s = self.frame()
             hp, _ = read(s)
+            hp = confirm_stumps(s, hp)
             if not ready(s) or phase(s) != p:
                 raise RuntimeError("기둥 확인 중 화면 변경")
             if hp[1] > 0 and hp[2 - kill] <= 0:
@@ -317,7 +410,7 @@ class Rat(core.Bot):
                 if not hud(s) or phase(s) != p or auto(s) or ready(s) != count:
                     return moved
             after, _ = read(s)
-            order = (2, 0) if floor == 2 else (1,)
+            order = ((2, 0, 1) if p == 3 else (2, 0)) if floor == 2 else (1,)
             for z in order:
                 if after[z] > 0 or (floor == 2 and after[z] == 0):
                     s = self.target(s, z)
@@ -328,6 +421,7 @@ class Rat(core.Bot):
         else:
             s = self.target(s, kill if hp[kill] > 0 else 1)
         hits = 0
+        weak_open = False
         ult = ""
         for _ in range(count + 3):
             left = slots(s, count).count("e")
@@ -341,14 +435,9 @@ class Rat(core.Bot):
             ):
                 break
             if floor == 2:
-                if moved:
-                    i = choose(hand, "MEaftbmsphLGcg")
-                elif kill is not None and hits < 1:
-                    i = choose(hand, "msphgcG")
-                else:
-                    i = choose(hand, "Ggc")
+                i = floor_two_card(p, hp, moved, kill, hand, hits)
             else:
-                i = plan(p, t, hp, moved, hand, left, hits, ult)
+                i = plan(p, t, hp, moved, hand, left, hits, ult, weak_open)
             if i < 0 and hand.count("_") >= 3 and "c" in hand:
                 i = hand.rindex("c")
             if i >= 0:
@@ -382,15 +471,36 @@ class Rat(core.Bot):
                 ):
                     self.press(SLOTS[count][count - left] + 43, 1475, 1)
                 else:
-                    raise RuntimeError("안전한 이동 카드 없음")
+                    # Cards can still be sliding when the slot fills.
+                    time.sleep(0.85)
+                    s = self.frame()
+                    continue
             if left == 1:
                 time.sleep(0.5)
                 s = self.frame()
-                if slots(s, count).count("e") != 1 or cards(s, count) != hand:
+                # A merge changes the hand even if the last tap was ignored.
+                # Only retry with the final slot still open on two frames.
+                if slots(s, count) != "." * (count - 1) + "e":
+                    break
+                time.sleep(0.5)
+                s = self.frame()
+                if slots(s, count) != "." * (count - 1) + "e" or (
+                    not moved and read(s)[1] == -1 and i >= 0 and hand[i] in SINGLES
+                ):
                     break
             else:
                 s = self.frame()
             if slots(s, count).count("e") < left and i >= 0:
+                if (
+                    floor == 3
+                    and p == 2
+                    and not moved
+                    and not hits
+                    and hp[2] >= 90
+                    and left == 2
+                    and hand[i] == "p"
+                ):
+                    weak_open = True
                 hits += int(hand[i] in SINGLES)
                 if hand[i] in "LG":
                     ult = hand[i]
@@ -486,7 +596,7 @@ class Rat(core.Bot):
                 s = self.frame()
                 if ready(s) != count or phase(s) != p or auto(s) or not hud(s):
                     continue
-                if count == 2:
+                if count <= 2:
                     return "lost two"
                 t += 1
                 progress = now

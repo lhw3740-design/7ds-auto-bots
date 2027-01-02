@@ -10,7 +10,22 @@ class GoddessTests(unittest.TestCase):
     def test_auto(self):
         self.assertEqual(
             [[g.native(f, p) for p in (1, 2, 3)] for f in (1, 2, 3)],
-            [[True] * 3, [True, False, True], [False] * 3],
+            [[True] * 3, [True, False, False], [False] * 3],
+        )
+
+    def test_weak_opener(self):
+        hand = "phchtgph"
+        self.assertEqual(hand[g.plan(2, 1, [97, -1, 93], False, hand, 2, 0, "")], "p")
+        self.assertEqual(
+            g.plan(2, 1, [97, -1, 93], False, "-phchtgh", 1, 1, "", True), 1
+        )
+        self.assertEqual(g.plan(2, 1, [97, -1, 53], False, "-phchtgh", 1, 1, ""), 3)
+
+    def test_f2_final(self):
+        self.assertEqual(g.floor_two_card(3, [90, 93, -1], False, 0, "amttphLg", 1), 1)
+        self.assertEqual(g.floor_two_card(3, [10, 93, -1], False, 0, "amttphLg", 1), 7)
+        self.assertEqual(
+            g.floor_two_card(3, [-1, -1, -1], True, None, "amttphLg", 0), 6
         )
 
     def test_avoid_elizabeth_before_move(self):
@@ -92,6 +107,52 @@ class GoddessTests(unittest.TestCase):
                 s[1405:1555, x : x + 86] = g.T["slot"]
             g.region(s, "hidden")[:] = g.T["hidden"]
             self.assertEqual(g.prompt_slots(s), n)
+
+    def test_final_centre_only(self):
+        self.assertEqual(g.floor_two([-1, 93, -1], 2), (False, None))
+        self.assertEqual(g.floor_two([-1, 93, -1], 3), (True, None))
+        self.assertEqual(g.floor_two([17, 93, -1], 3), (False, 0))
+
+    def test_endgame_ult(self):
+        hand = "ftpEccLG"
+        self.assertEqual(g.plan(3, 27, [-1, -1, -1], True, hand, 4, 0, ""), 7)
+        self.assertEqual(g.plan(3, 27, [-1, 93, -1], True, hand, 4, 0, ""), 3)
+
+    def test_skill_animation_is_not_last_survivor(self):
+        s = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        s[1405:1555, 500:586] = g.T["slot"]
+        for x in g.XS[4:]:
+            s[1690:1820, x - 45 : x + 45] = g.T["card_G"]
+        self.assertEqual(g.ready(s), 1)
+        s[1690:1820, 91:181] = g.T["card_G"]
+        self.assertEqual(g.ready(s), 0)
+
+    @patch("ratatoskr.goddess.time.sleep")
+    def test_refill_only_retries_confirmed_start(self, _):
+        s = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        for k in ("pot", "one", "use"):
+            g.region(s, k)[:] = g.T[k]
+        a = np.zeros_like(s)
+        for k in ("team", "start"):
+            g.region(a, k)[:] = g.T[k]
+        for last, expected in ((a, 3), (np.zeros_like(s), 2)):
+            bot = Mock(potions=0, max_potions=1)
+            bot.frame.side_effect = [s, a, last]
+            g.Rat.enter(bot, 1)
+            self.assertEqual(bot.potions, 1)
+            self.assertEqual(
+                sum(c.args[:2] == (540, 1820) for c in bot.press.call_args_list),
+                expected,
+            )
+
+    def test_interior_unknown(self):
+        i, j = g.swap("--G-__h_", "hG")
+        self.assertEqual({i, j}, {2, 6})
+
+    def test_one_hp_stump(self):
+        s = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        s[650:720, 220:280] = [30, 210, 240]
+        self.assertEqual(g.confirm_stumps(s, [0, 0, 94]), [1, -1, 94])
 
     def test_templates(self):
         s = np.zeros((1920, 1080, 3), dtype=np.uint8)
