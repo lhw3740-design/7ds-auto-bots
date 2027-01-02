@@ -175,6 +175,41 @@ class GoddessTests(unittest.TestCase):
                 expected,
             )
 
+    @patch("ratatoskr.goddess.time.sleep")
+    def test_floor_selection_retry(self, _):
+        blank = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        listing, team, wrong = (blank.copy() for _ in range(3))
+        for key in ("title", "party"):
+            g.region(listing, key)[:] = g.T[key]
+        for key in ("team", "start"):
+            g.region(team, key)[:] = g.T[key]
+        g.region(wrong, "start")[:] = g.T["start"]
+        timeout = g.ScreenTimeout("no entry")
+        for frames, taps, starts in [
+            ([listing, listing], 2, 1),
+            ([listing, team], 1, 1),
+            ([listing, wrong], 1, 0),
+            ([blank], 1, 0),
+            ([listing] * 5, 3, 0),
+        ]:
+            bot = Mock()
+            bot.wait_for.side_effect = [
+                listing,
+                timeout,
+                team if starts else timeout,
+                timeout,
+            ]
+            bot.frame.side_effect = frames + [blank] * 5
+            if starts:
+                g.Rat.enter(bot, 2)
+            else:
+                with self.assertRaises(g.ScreenTimeout):
+                    g.Rat.enter(bot, 2)
+            self.assertEqual(
+                [c.args[1] for c in bot.press.call_args_list],
+                [1045] * taps + [1820] * starts,
+            )
+
     def test_interior_unknown(self):
         i, j = g.swap("--G-__h_", "hG")
         self.assertEqual({i, j}, {2, 6})

@@ -319,6 +319,10 @@ def floor_two(hp, p=2):
     return hp[1] < 0 or (p == 3 and side is None), side
 
 
+def floor_list(s):
+    return matches(s, "title") and matches(s, "party")
+
+
 def entry(s):
     return matches(s, "start") and matches(s, "team", 0.78, 45)
 
@@ -329,6 +333,10 @@ def potion(s):
         and matches(s, "use", 0.95, 14)
         and matches(s, "one", 0.90, 16)
     )
+
+
+class ScreenTimeout(RuntimeError):
+    pass
 
 
 class Rat(core.Bot):
@@ -356,17 +364,29 @@ class Rat(core.Bot):
             if predicate(s):
                 return s
             time.sleep(0.45)
-        raise RuntimeError(reason)
+        raise ScreenTimeout(reason)
 
     def enter(self, f):
-        self.wait_for(
-            lambda s: matches(s, "title") and matches(s, "party"),
-            30,
-            "라타토스크 목록·덱 확인 실패",
-        )
-        self.press(540, [0, 1350, 1045, 735][f], 1.5)
-        # Same position is RESET on the list. Check the party and start button together.
-        self.wait_for(entry, 6, "입장 화면 또는 편성 불일치")
+        self.wait_for(floor_list, 30, "라타토스크 목록·덱 확인 실패")
+        for attempt in range(3):
+            self.press(540, [0, 1350, 1045, 735][f], 1.5)
+            try:
+                self.wait_for(entry, 6, "입장 화면 또는 편성 불일치")
+                break
+            except ScreenTimeout:
+                # The first tap after victory can leave the list unchanged.
+                # Never tap through another screen or a different team.
+                for _ in range(2):
+                    time.sleep(0.4)
+                    s = self.frame()
+                    if entry(s):
+                        break
+                    if attempt == 2 or not floor_list(s):
+                        raise
+                if entry(s):
+                    break
+                self.log(f"{f}층 목록 유지, 층 선택 재시도 {attempt + 1}/2")
+        # Same position is RESET on the list. Only a verified entry can reach it.
         self.press(540, 1820, 2)
         for _ in range(5):
             s = self.frame()
